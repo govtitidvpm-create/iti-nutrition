@@ -251,7 +251,7 @@ const phoneFor=()=>S.supplierPhone;   // one supplier for both shifts
 const view=()=>$("#view");
 function tabsFor(){
   const t=[["entry","✏ Today's Entry"]];
-  if(isAdmin()) t.push(["status","👁 Status"],["dash","📋 Dashboard & Slip"],["dist","🚚 Distribution"],["reports","📊 Reports"],["settings","⚙ Settings"]);
+  if(isAdmin()) t.push(["bulk","📝 Bulk Entry"],["status","👁 Status"],["dash","📋 Dashboard & Slip"],["dist","🚚 Distribution"],["reports","📊 Reports"],["settings","⚙ Settings"]);
   else t.push(["status","👁 Status"],["dist","🚚 Distribution"]);
   return t;
 }
@@ -289,7 +289,7 @@ async function go(){
   await updateNotice();
   renderTabs();
   view().innerHTML=`<p class="muted">Loading…</p>`;
-  try{ await ({entry:vEntry,status:vStatus,dist:vDist,dash:vDash,reports:vReports,settings:vSettings})[tab]() }
+  try{ await ({entry:vEntry,bulk:vBulk,status:vStatus,dist:vDist,dash:vDash,reports:vReports,settings:vSettings})[tab]() }
   catch(err){view().innerHTML=`<div class="msg err">Error: ${esc(err.message)}</div>`;console.error(err)}
 }
 
@@ -397,6 +397,101 @@ async function vEntry(){
     $("#eSave").disabled=false; refresh();
   };
   refresh(); dutyPrompt(false);
+}
+
+/* ---- Bulk entry (office / approved staff): all trades for one date + shift in one table ---- */
+let bulkDate=null, bulkShift=null;
+async function vBulk(msgHtml=""){
+  bulkDate=bulkDate||today(); bulkShift=bulkShift||(new Date().getHours()<12?"1":"2");
+  const date=bulkDate, shift=bulkShift;
+  const [allEnts,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
+  const ents=allEnts.filter(e=>e.shift===shift), item=dl[0]?.item||S.defaultItem;
+  const by=Object.fromEntries(ents.map(e=>[e.trade,e]));
+  const whoOf=e=>e?(e.editedByEmail||e.byEmail||e.by||"?"):"";
+  const name0=ls.get("nut_last",{}).name||user?.displayName||user?.email||"";
+  const rows=TRADES.map(t=>{const e=by[t.id];return `<tr data-row="${esc(t.id)}"><td>${esc(t.name)}<div class="muted" style="font-size:11px">${esc(t.id)}</div></td>
+      <td><input class="bk" type="number" min="0" max="200" step="1" inputmode="numeric" enterkeyhint="next" data-t="${esc(t.id)}" data-old="${e?e.count:""}" value="${e?e.count:""}" style="width:84px;text-align:center;font-size:18px;font-weight:700;padding:6px"></td>
+      <td class="bst" style="font-size:12px"></td></tr>`}).join("");
+  view().innerHTML=`<div class="card"><h2>📝 Bulk entry – all trades at once</h2>
+    <p class="muted">Pick the date and shift, type each trade's present count, then <b>Save all</b>. Rows left empty are skipped. Counts already saved are filled in – change only what is needed.</p>
+    <div class="row"><div><label>Date</label><input type="date" id="bDate" value="${date}" max="${today()}"></div>
+    <div><label>Shift</label><div class="seg" id="bShift"><button data-s="1" class="${shift==="1"?"on":""}">1st Shift</button><button data-s="2" class="${shift==="2"?"on":""}">2nd Shift</button></div></div>
+    <div><label>Your name</label><input id="bName" value="${esc(name0)}"></div></div>
+    <p class="noprint"><button class="sec sm" id="bPrev">⤺ Copy previous working day's counts into empty rows</button>
+      <button class="sec sm" id="bZero">Set empty rows to 0</button> <button class="sec sm" id="bReset">Undo unsaved changes</button></p>
+    <div class="kpi" id="bKpi"></div>
+    <div class="scroll"><table><thead><tr><th>Trade</th><th>Present</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div id="bConfirm"></div><div id="bMsg">${msgHtml}</div>
+    <p><button id="bSave" style="width:100%;font-size:18px;padding:14px">Save all</button></p></div>`;
+  const inputs=()=>[...document.querySelectorAll("input.bk")];
+  const val=i=>i.value.trim(), bad=v=>v!==""&&(!/^\d+$/.test(v)||+v>200);
+  function paint(){
+    let tot=0, miss=0;
+    inputs().forEach(i=>{
+      const v=val(i), old=i.dataset.old, e=by[i.dataset.t], tr=i.closest("tr"), st=tr.querySelector(".bst");
+      let cls="",html="";
+      if(bad(v)){cls="#c0392b";html=`<span class="pill pend">invalid (0–200, whole number)</span>`}
+      else if(v===""&&old===""){cls="#c0392b";miss++;html=`<span class="pill pend">not entered</span>`}
+      else if(v===""){cls="#1a9d63";html=`<span class="pill ok">saved ${old}</span> <span class="muted">${esc(whoOf(e))}</span>`}
+      else if(old===""){cls="#e08a00";html=`<span class="pill late">new</span>`}
+      else if(+v===+old){cls="#1a9d63";html=`<span class="pill ok">saved</span> <span class="muted">${esc(whoOf(e))}</span>`}
+      else{cls="#e08a00";html=`<span class="pill late">${old} → ${+v}</span> <span class="muted">was by ${esc(whoOf(e))}</span>`}
+      tr.firstElementChild.style.borderLeft="5px solid "+cls; st.innerHTML=html;
+      if(!bad(v))tot+=v!==""?+v:(old!==""?+old:0);
+    });
+    $("#bKpi").innerHTML=`<div>Total trainees<b>${tot}</b></div><div>Milk (L)<b>${fmt(tot*S.milkPerHead)}</b></div><div>${esc(item)}<b>${fmt(tot*S.itemPerHead)}</b></div><div>Not entered<b>${miss}</b></div>`;
+  }
+  inputs().forEach((i,ix,a)=>{i.oninput=()=>{$("#bConfirm").innerHTML="";paint()};
+    i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();(a[ix+1]||$("#bSave")).focus()}};
+    i.onfocus=()=>i.select()});
+  $("#bDate").onchange=()=>{bulkDate=$("#bDate").value||today();vBulk()};
+  document.querySelectorAll("#bShift button").forEach(b=>b.onclick=()=>{bulkShift=b.dataset.s;vBulk()});
+  $("#bReset").onclick=()=>vBulk();
+  $("#bZero").onclick=()=>{inputs().forEach(i=>{if(val(i)===""&&i.dataset.old==="")i.value="0"});paint()};
+  $("#bPrev").onclick=async()=>{
+    for(let k=1;k<=10;k++){
+      const d=new Date(date+"T00:00:00");d.setDate(d.getDate()-k);const ds=ymd(d);
+      const es=(await DB.getEntries(ds,ds)).filter(e=>e.shift===shift);
+      if(es.length){let n=0;inputs().forEach(i=>{const e=es.find(x=>x.trade===i.dataset.t);if(e&&val(i)===""&&i.dataset.old===""){i.value=e.count;n++}});
+        paint();$("#bMsg").innerHTML=`<div class="msg info">Copied ${n} counts from ${dmy(ds)} (shift ${shift}). Check them, then Save all.</div>`;return}
+    }
+    $("#bMsg").innerHTML=`<div class="msg err">No earlier entries found for shift ${shift} in the last 10 days.</div>`;
+  };
+  $("#bSave").onclick=()=>{
+    $("#bMsg").innerHTML="";
+    const plan=[],invalid=[];
+    inputs().forEach(i=>{const v=val(i);if(v==="")return;
+      if(bad(v)){invalid.push(trName(i.dataset.t));return}
+      const old=i.dataset.old; if(old!==""&&+v===+old)return;
+      plan.push({trade:i.dataset.t,count:+v})});
+    if(invalid.length){$("#bMsg").innerHTML=`<div class="msg err">Fix these first (whole numbers 0–200): ${invalid.map(esc).join(", ")}</div>`;return}
+    if(!plan.length){$("#bMsg").innerHTML=`<div class="msg info">Nothing to save – no new or changed counts.</div>`;return}
+    const name=$("#bName").value.trim(); if(!name){$("#bMsg").innerHTML=`<div class="msg err">Enter your name.</div>`;return}
+    const news=plan.filter(p=>!by[p.trade]), chg=plan.filter(p=>by[p.trade]);
+    $("#bConfirm").innerHTML=`<div class="msg info"><b>Ready to save for ${dmy(date)} – shift ${shift}:</b><br>
+      • ${news.length} new count(s)<br>• ${chg.length} changed count(s)${chg.length?":<br>"+chg.map(p=>`&nbsp;&nbsp;– ${esc(trName(p.trade))}: ${by[p.trade].count} → <b>${p.count}</b> (was entered by ${esc(whoOf(by[p.trade]))})`).join("<br>"):""}
+      <p><button id="bOk">Confirm &amp; save ${plan.length}</button> <button class="sec" id="bNo">Back</button></p></div>`;
+    $("#bNo").onclick=()=>{$("#bConfirm").innerHTML=""};
+    $("#bOk").onclick=async()=>{
+      $("#bOk").disabled=true;
+      try{
+        const fresh=Object.fromEntries((await DB.getEntries(date,date)).filter(e=>e.shift===shift).map(e=>[e.trade,e]));
+        const me=user?.email||("demo:"+name), now=new Date().toISOString();
+        const afterCut=date<today()||(date===today()&&nowHM()>cutoff(S,shift));
+        const jobs=plan.map(p=>async()=>{
+          const prev=fresh[p.trade];
+          await DB.putEntry({id:eid(date,shift,p.trade),date,shift,trade:p.trade,count:p.count,remarks:prev?.remarks||"",by:name,at:now,late:afterCut,
+            byEmail:prev?(prev.byEmail||prev.by||"?"):me,editedByEmail:prev?me:"",editedAt:prev?now:"",edits:prev?(prev.edits||0)+1:0});
+          await audit("entry",prev?`Edited ${trName(p.trade)} shift ${shift} (${dmy(date)}): ${prev.count} → ${p.count} [bulk]`:`Entered ${trName(p.trade)} shift ${shift} (${dmy(date)}): ${p.count} [bulk]`,
+            {entryDate:date,trade:p.trade,shift,old:prev?+prev.count:null,new:p.count,late:afterCut,bulk:true});
+        });
+        for(let k=0;k<jobs.length;k+=8)await Promise.all(jobs.slice(k,k+8).map(f=>f()));
+        ls.set("nut_last",{...ls.get("nut_last",{}),name});
+        await vBulk(`<div class="msg ok">✔ Saved ${plan.length} count(s) for ${dmy(date)} – shift ${shift} (by ${esc(me)}).${afterCut?" Marked as late (after the cut-off).":""}</div>`);
+      }catch(err){$("#bMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`;$("#bOk")&&($("#bOk").disabled=false)}
+    };
+  };
+  paint();
 }
 
 /* ---- Distribution ---- */
