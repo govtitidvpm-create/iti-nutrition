@@ -681,8 +681,10 @@ async function vReports(){
   let from=ls.get("nut_rf",today()), to=ls.get("nut_rt",today());
   if(from>to)from=to;
   view().innerHTML=`<div class="card noprint"><div class="row"><div><label>Report</label><select id="rType">${REPORTS.map(([k,l])=>`<option value="${k}" ${k===rp?"selected":""}>${l}</option>`).join("")}</select></div>
-    <div><label>From</label><input type="date" id="rFrom" value="${from}"></div><div><label>To</label><input type="date" id="rTo" value="${to}"></div></div>
-    <p style="margin:8px 0 0"><button class="sec sm" data-pre="today">Today</button> <button class="sec sm" data-pre="week">Last 7 days</button> <button class="sec sm" data-pre="month">This month</button> <button class="sec sm" data-pre="last">Last month</button></p></div><div id="rBody"></div>`;
+    <div id="wDate"><label>Date</label><input type="date" id="rDate" value="${ls.get("nut_rd",today())}"></div>
+    <div id="wMonth"><label>Month</label><input type="month" id="rMonth" value="${ls.get("nut_rm",today().slice(0,7))}"></div>
+    <div id="wFrom"><label>From</label><input type="date" id="rFrom" value="${from}"></div><div id="wTo"><label>To</label><input type="date" id="rTo" value="${to}"></div></div>
+    <p id="wPre" style="margin:8px 0 0"><button class="sec sm" data-pre="today">Today</button> <button class="sec sm" data-pre="week">Last 7 days</button> <button class="sec sm" data-pre="month">This month</button> <button class="sec sm" data-pre="last">Last month</button></p></div><div id="rBody"></div>`;
   const dstr=d=>ymd(d);
   function preset(p){
     const t=new Date(today()+"T00:00:00"); let f,e=today();
@@ -693,11 +695,17 @@ async function vReports(){
     $("#rFrom").value=f;$("#rTo").value=e;run();
   }
   async function run(){
-    const k=$("#rType").value; let a=$("#rFrom").value, z=$("#rTo").value; const b=$("#rBody");
+    const k=$("#rType").value; const b=$("#rBody"); let a,z;
+    const mode=k==="daily"?"day":k==="monthly"?"range":"month";
+    $("#wDate").style.display=mode==="day"?"":"none"; $("#wMonth").style.display=mode==="month"?"":"none";
+    $("#wFrom").style.display=$("#wTo").style.display=$("#wPre").style.display=mode==="range"?"":"none";
+    if(mode==="day"){a=z=$("#rDate").value; ls.set("nut_rd",a)}
+    else if(mode==="month"){const m=$("#rMonth").value; if(!m){b.innerHTML=`<div class="msg err">Pick a month.</div>`;return} a=m+"-01"; z=monthEnd(m); ls.set("nut_rm",m)}
+    else{a=$("#rFrom").value; z=$("#rTo").value; if(a&&z)ls.set("nut_rf",a),ls.set("nut_rt",z)}
     if(!a||!z){b.innerHTML=`<div class="msg err">Pick both dates.</div>`;return}
     if(a>z){b.innerHTML=`<div class="msg err">"From" date is after the "To" date.</div>`;return}
     if((new Date(z)-new Date(a))/864e5>366){b.innerHTML=`<div class="msg err">Please choose a range of one year or less.</div>`;return}
-    ls.set("nut_rp",k); ls.set("nut_rf",a); ls.set("nut_rt",z);
+    ls.set("nut_rp",k);
     const rt=a===z?dmy(a):`${dmy(a)} to ${dmy(z)}`;
     if(k==="daily"){
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
@@ -709,7 +717,7 @@ async function vReports(){
           const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*S.itemPerHead),whoTxt(x),whoTxt(c)]});
         rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"",""]});
         return `<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by"],rows,{num:[1,2,3,4,5]})}</div>`};
-      b.innerHTML=`<p class="muted">${days.length} day(s) with entries in ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
+      b.innerHTML=`<p class="muted">Report for ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
     }else{
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
       const days=[...new Set(ents.map(e=>e.date))].sort();
@@ -742,7 +750,7 @@ async function vReports(){
       }
     }
   }
-  $("#rType").onchange=run; $("#rFrom").onchange=run; $("#rTo").onchange=run;
+  $("#rType").onchange=run; ["rDate","rMonth","rFrom","rTo"].forEach(i=>$("#"+i).onchange=run);
   document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>preset(b.dataset.pre)); run();
 }
 
