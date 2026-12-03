@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ITI Nutrition Programme</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b6b4f">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ITI Nutrition">
 <!--
 =====================================================================
  ITI NUTRITION PROGRAMME  -  single-file app (Firebase + GitHub Pages)
@@ -99,6 +106,7 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 <header>
   <h1>🥛 ITI Dhanuvachapuram – Nutrition Programme <small id="modeTag"></small></h1>
   <span id="who" class="muted" style="color:#fff"></span>
+  <button id="instBtn" class="hide">📲 Install app</button>
   <button id="roleBtn" class="hide"></button>
   <button id="outBtn" class="hide">Sign out</button>
 </header>
@@ -122,6 +130,7 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 <div id="app" class="hide">
   <nav id="tabs"></nav>
   <div id="notice" class="notice hide"></div>
+  <div id="remind" class="notice hide" style="background:#fdecea;border-bottom-color:var(--r)"></div>
   <main id="view"></main><div id="printArea"></div>
 </div>
 
@@ -339,6 +348,7 @@ async function updateNotice(){
   else n.classList.add("hide");
 }
 async function go(){
+  setTimeout(checkReminder,300);
   document.body.classList.remove("st-red","st-green");
   await updateNotice();
   renderTabs();
@@ -721,6 +731,7 @@ async function vDash(){
       rows.push({_tot:1,c:["TOTAL",sm[sh].n,fmt(sm[sh].milk),fmt(sm[sh].item),""]});
       return `<div class="card" id="shcard${sh}"><h2>Shift ${sh} – ${sm[sh].subs} of ${TRADES.length} trades submitted</h2>
         <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm[sh].item)}</b></div></div>
+        ${(()=>{const pend=TRADES.filter(t=>!ents.some(x=>x.trade===t.id&&x.shift===sh));return pend.length?`<div class="msg err noprint"><b>Not entered yet (${pend.length}):</b> ${pend.map(t=>esc(t.name)).join(", ")}</div>`:`<div class="msg ok noprint">✔ All trades have entered shift ${sh}.</div>`})()}
         <p class="noprint"><button class="sec" data-pof="${sh}">🖨 Print office sheet – Shift ${sh}</button></p>
         ${tbl("dash"+sh,["Trade","Trainees","Milk (L)",sm.item,"Remarks"],rows,{num:[1,2,3]})}</div>`};
     const send=sh=>{
@@ -839,6 +850,11 @@ async function vSettings(){
    <label>Trades / batches – one per line as  CODE|Full name  (add batches like EL-A, EL-B if you feed them separately)</label>
    <textarea id="sTr" rows="14">${esc(S.trades)}</textarea>
    <p><button id="sSave">Save settings</button></p><div id="sMsg"></div></div>
+   <div class="card"><h2>💾 Backup – download all data</h2>
+     <p class="muted">Keep an office copy outside Firebase. Each button saves one Excel/CSV file for the dates chosen. Suggested: download every month.</p>
+     <div class="row"><div><label>From</label><input type="date" id="bkF" value="${today().slice(0,7)}-01"></div><div><label>To</label><input type="date" id="bkT" value="${today()}"></div></div>
+     <p><button class="sec" data-bk="entries">⬇ Attendance entries</button> <button class="sec" data-bk="periods">⬇ OJT / holiday periods</button> <button class="sec" data-bk="dist">⬇ Distribution history</button> <button class="sec" data-bk="audit">⬇ Audit log</button></p>
+     <div id="bkMsg"></div></div>
    ${DEMO?"":`<div class="card"><h2>Approved staff</h2>
      <p class="muted">Anyone can sign in with Google as a normal <b>Instructor</b> (Entry, Status, Distribution – with the time limit). E-mails listed here become <b>approved staff</b> with the full office facilities (Dashboard, Reports, Settings, no time limit, staff list). The office admins are always allowed.</p>
      <div class="row"><div><label>Gmail address</label><input id="stMail" type="email" placeholder="name@gmail.com"></div><div><label>Name / trade (optional)</label><input id="stName" placeholder="e.g. COPA – Dinoj"></div></div>
@@ -869,6 +885,32 @@ async function vSettings(){
       $("#stMail").value="";$("#stName").value="";$("#stMsg").innerHTML=`<div class="msg ok">Added ${esc(e)} ✔</div>`;draw()};
     draw().catch(e=>{$("#stList").innerHTML=`<div class="msg err">${esc(e.message)}</div>`});
   }
+  document.querySelectorAll("[data-bk]").forEach(b=>b.onclick=async()=>{
+    const f=$("#bkF").value, t=$("#bkT").value, k=b.dataset.bk, M=h=>($("#bkMsg").innerHTML=h);
+    if(!f||!t||f>t)return M(`<div class="msg err">Choose a valid From / To range.</div>`);
+    try{
+      let head,rows;
+      if(k==="entries"){
+        const [es,dl]=await Promise.all([DB.getEntries(f,t),DB.getDaily(f,t)]), dm=dailyMapOf(dl);
+        head=["Date","Day","Shift","Trade code","Trade","Trainees","Milk (L)","Item","Item qty","Remarks","Type","Late","Entered by","Edited by","Edits","Saved at"];
+        rows=es.sort((a,b)=>(a.date+a.shift+a.trade).localeCompare(b.date+b.shift+b.trade)).map(e=>{const mn=menuFor(e.date,dm[e.date]?.item);
+          return [dmy(e.date),WDAYS[new Date(e.date+"T00:00:00").getDay()],e.shift,e.trade,trName(e.trade),e.count,fmt(e.count*S.milkPerHead),mn.item,fmt(e.count*mn.qty),e.remarks||"",e.auto?"auto (period)":"entry",e.late?"yes":"",e.byEmail||e.by||"",e.editedByEmail||"",e.edits||0,e.at?new Date(e.at).toLocaleString():""]});
+      }else if(k==="periods"){
+        head=["Type","Trade","Shift","From","To","Remark","Set by","Saved at"];
+        rows=(await DB.getPeriods(f,t)).sort((a,b)=>a.from.localeCompare(b.from)).map(p=>[KIND[p.kind],trName(p.trade),p.shift,dmy(p.from),dmy(p.to),p.note||"",p.byEmail||p.by||"",p.at?new Date(p.at).toLocaleString():""]);
+      }else if(k==="dist"){
+        head=["Date","Batch","Trade","Completed by","Time","Not distributed","Reason","Out of turn"];
+        rows=(await DB.getLogs(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>[dmy(l.date),l.batch,trName(l.trade),l.by||"",l.at?new Date(l.at).toLocaleTimeString():"",(l.notTicked||[]).map(trName).join(", "),l.reason||"",l.outOfTurn?"yes":""]);
+      }else{
+        head=["When","Who (Gmail)","Type","What"];
+        rows=(await DB.getAudit(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(x=>[x.at?new Date(x.at).toLocaleString():"",x.by,x.type,x.detail]);
+      }
+      const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+      const csv=[head,...rows].map(r=>r.map(q).join(",")).join("\n");
+      const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));a.download=`nutrition_backup_${k}_${f}_to_${t}.csv`;a.click();
+      M(`<div class="msg ok">✔ ${rows.length} row(s) downloaded.</div>`);
+    }catch(err){M(`<div class="msg err">Could not download: ${esc(err.message)}</div>`)}
+  });
   $("#sClr")&&($("#sClr").onclick=()=>{const b=$("#sClr");if(b.dataset.sure){localStorage.removeItem("nut_demo");location.reload();return}
     b.dataset.sure=1;b.textContent="Tap again to delete ALL demo data";setTimeout(()=>{delete b.dataset.sure;b.textContent="Clear demo data"},5000)});
 }
@@ -887,8 +929,44 @@ async function start(){
   $("#login").classList.add("hide"); $("#app").classList.remove("hide");
   $("#who").textContent=(user?.email||"")+(DEMO?"":` · ${isAdminUser?"Office":isStaffUser?"Approved staff":"Instructor"}`);
   officeView=DEMO?ls.get("nut_office",false):isStaffUser;
-  setRoleBtn(); tab=(DEMO?officeView:isAdminUser)?"dash":"entry"; go();
+  setRoleBtn(); tab=(DEMO?officeView:isAdminUser)?"dash":"entry"; await go(); checkReminder();
 }
+/* ---- install on phone (PWA) ---- */
+let instEvt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();instEvt=e;$("#instBtn").classList.remove("hide")});
+window.addEventListener("appinstalled",()=>{instEvt=null;$("#instBtn").classList.add("hide")});
+$("#instBtn").onclick=async()=>{if(!instEvt)return;instEvt.prompt();try{await instEvt.userChoice}catch(e){}instEvt=null;$("#instBtn").classList.add("hide")};
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+/* ---- reminder before the cut-off (for the trade + shift remembered on this device) ---- */
+const REMIND_MIN=30;
+const minOf=hm=>{const[h,m]=hm.split(":").map(Number);return h*60+m};
+async function checkReminder(){
+  try{
+    const b=$("#remind"); if(!b||!S)return;
+    const last=ls.get("nut_last",{}), tr=last.trade, sh=last.shift;
+    const dow=new Date().getDay();
+    if(!tr||!["1","2"].includes(sh)||!TRADES.find(t=>t.id===tr)||dow===0){b.classList.add("hide");return}
+    const left=minOf(cutoff(S,sh))-minOf(nowHM());
+    if(left<0||left>REMIND_MIN){b.classList.add("hide");return}
+    const d=today(), done=(await DB.getEntries(d,d)).some(e=>e.trade===tr&&e.shift===sh);
+    if(done){b.classList.add("hide");return}
+    const msg=`<b>${esc(trName(tr))} – shift ${sh}</b>: today's attendance is <b>not entered</b>. Entry closes at <b>${cutoff(S,sh)}</b> (${left===0?"now":"in "+left+" min"}).`;
+    b.innerHTML=`⏰ ${msg} <button class="sm" id="remGo" style="margin-left:6px">Enter now</button>`; b.classList.remove("hide");
+    $("#remGo").onclick=()=>{tab="entry";go()};
+    const k=`nut_rem_${d}_${sh}_${tr}`;
+    if(!ls.get(k,false)&&!document.querySelector(".modalbg")){
+      ls.set(k,true);
+      const m=document.createElement("div"); m.className="modalbg";
+      m.innerHTML=`<div class="modalbox" style="border-top-color:var(--r)"><div style="font-size:42px">⏰</div><h3>Attendance not entered yet</h3><p>${msg}</p>
+        <button id="mGo" style="width:100%;font-size:18px;padding:12px">Enter now</button><p style="margin:8px 0 0"><button class="sec" id="mLater" style="width:100%">Later</button></p></div>`;
+      document.body.appendChild(m);
+      m.querySelector("#mGo").onclick=()=>{m.remove();tab="entry";go()}; m.querySelector("#mLater").onclick=()=>m.remove();
+    }
+  }catch(e){}
+}
+setInterval(checkReminder,60000);
+
 (async function boot(){
   await initDB();
   // legacy short codes (MACH, DCIV, DMEC) are converted to MC, DCIVIL, D-MECH
