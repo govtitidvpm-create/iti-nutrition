@@ -351,8 +351,9 @@ async function audit(type,detail,extra={}){
   try{await DB.addAudit({id:`${Date.now()}_${Math.random().toString(36).slice(2,7)}`,at:new Date().toISOString(),day:today(),by:user?.email||"demo-user",type,detail,...extra})}
   catch(e){console.error("audit failed",e)}
 }
-const KIND={ojt:"OJT",holiday:"On Holiday"};
-const whoTxt=e=>e?(e.auto?`auto – ${e.kind==="ojt"?"OJT":"Holiday"} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
+const KIND={ojt:"OJT",holiday:"On Holiday",other:"Remark"};
+const autoLbl=e=>e.kind==="other"?e.remarks:KIND[e.kind];
+const whoTxt=e=>e?(e.auto?`auto – ${KIND[e.kind]} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
 
 /* ---- duty prompt (popup with OK) ---- */
 const promptedKeys=new Set();
@@ -389,10 +390,10 @@ async function vEntry(){
     <input id="eCount" class="big" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></div>
     <label id="eRemT" style="cursor:pointer;display:inline-flex;align-items:center;gap:8px;user-select:none">Remarks <span id="eRemP" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1">+</span></label>
     <div id="eRemBox" style="display:none">
-    <div class="seg" id="eKind"><button data-k="">Remarks</button><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button></div>
+    <div class="seg" id="eKind"><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button><button data-k="other">Specify</button></div>
     <div id="ePer" class="msg info" style="display:none;margin-top:8px"><b id="ePerT"></b>
       <div class="row"><div><label>From</label><input type="date" id="ePF"></div><div><label>To</label><input type="date" id="ePT"></div></div>
-      <p class="muted" style="margin:6px 0 0">This trade's shift will show automatically as <span id="ePerK"></span> on every day in this range – no daily entry needed (0 trainees, no milk/items).</p></div>
+      <p class="muted" style="margin:6px 0 0">This trade's shift will show automatically as <b id="ePerK"></b> on every day in this range – no daily entry needed (0 trainees, no milk/items).</p></div>
     <input id="eRem" placeholder="Type a remark (optional)" style="margin-top:8px">
     </div>
     <div id="ePList"></div>
@@ -409,7 +410,8 @@ async function vEntry(){
   $("#eRemT").onclick=()=>{const o=$("#eRemBox").style.display==="none";setOpen(o);if(!o)refresh()};
   const setKind=k=>{kind=k;if(k)$("#eRemBox").style.display="",$("#eRemP").textContent="−";document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
     $("#ePer").style.display=k?"":"none"; $("#eCountWrap").style.display=k?"none":"";
-    if(k){$("#ePerT").textContent=KIND[k]+" – choose the dates"; $("#ePerK").textContent=KIND[k]; $("#ePF").value=$("#ePT").value=cur()}
+    $("#eRem").placeholder=k==="other"?"Describe it – required (e.g. Exam duty, Study tour)":k?"Extra remark (optional)":"Type a remark (optional)";
+    if(k){$("#ePerT").textContent=(k==="other"?"Specify":KIND[k])+" – choose the dates"; $("#ePerK").textContent=k==="other"?"the remark you type below":KIND[k]; $("#ePF").value=$("#ePT").value=cur()}
     $("#eMsg").innerHTML=""};
   $("#eTrade").value=TRADES.find(t=>t.id===last.trade)?last.trade:TRADES[0]?.id;
   const setShift=()=>{document.querySelectorAll("#eShift button").forEach(b=>b.classList.toggle("on",b.dataset.s===shift))};
@@ -438,21 +440,22 @@ async function vEntry(){
      $("#eState").innerHTML=(auto&&!mine)?`<span style="font-size:26px">📅</span><span>${esc(auto.remarks.toUpperCase())} – NO ENTRY NEEDED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · until ${dmy(auto.periodTo)}</small></span>`:ok?`<span style="font-size:26px">✅</span><span>ATTENDANCE MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · ${mine.count} trainees${who?" · by "+esc(who):""}</small></span>`
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");
-     if(kind){$("#eSave").className="";$("#eSave").textContent="Save "+KIND[kind]+" period"}}
+     if(kind){$("#eSave").className="";$("#eSave").textContent=kind==="other"?"Save remark for these dates":"Save "+KIND[kind]+" period"}}
     const du=duty();
     $("#eDuty").innerHTML=qWarn()+(dutyHit(du,$("#eTrade").value)?`<div class="msg duty">🔔 <b>Today is your distribution day!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b> is on distribution duty. Please open the <b>🚚 Distribution</b> tab, hand out the items and tap Complete.</div>`:"");
     const sub=ents.filter(e=>e.shift===shift);
     $("#eStTitle").textContent=`Shift ${shift} – submitted ${sub.length} of ${TRADES.length}`;
-    $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?KIND[e.kind]:e.count):""}</span>`}).join(" ");
+    $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
   }
   const remember=()=>ls.set("nut_last",{shift,trade:$("#eTrade").value,name:$("#eName").value.trim()});
   document.querySelectorAll("#eShift button").forEach(b=>b.onclick=()=>{shift=b.dataset.s;setKind("");remember();refresh()});
-  document.querySelectorAll("#eKind button").forEach(b=>b.onclick=()=>{setKind(b.dataset.k);refresh()});
+  document.querySelectorAll("#eKind button").forEach(b=>b.onclick=()=>{setKind(kind===b.dataset.k?"":b.dataset.k);refresh()});
   $("#eTrade").onchange=()=>{setKind("");remember();refresh();dutyPrompt(true)}; $("#eName").oninput=remember; if(admin)$("#eDate").onchange=()=>{setKind("");refresh()};
   $("#eSave").onclick=async()=>{
     if(kind){
       const f=$("#ePF").value, t=$("#ePT").value, trade=$("#eTrade").value, name=$("#eName").value.trim(), note=$("#eRem").value.trim(), E=m=>($("#eMsg").innerHTML=`<div class="msg err">${m}</div>`);
       if(!name)return E("Enter your name.");
+      if(kind==="other"&&!note)return E("Type what the remark is for (for example Exam duty) in the box below.");
       if(!f||!t)return E("Choose both From and To dates.");
       if(f>t)return E("The To date is before the From date.");
       if(!admin&&f<today())return E("The start date cannot be in the past. Please contact the office.");
@@ -693,7 +696,7 @@ async function vDist(){
 async function vStatus(){
   const d=today(), ents=await DB.getEntries(d,d);
   const rows=TRADES.map(t=>{const a=ents.find(e=>e.trade===t.id&&e.shift==="1"),b=ents.find(e=>e.trade===t.id&&e.shift==="2");
-    const p=e=>e?{html:`<span class="pill ${e.auto?"late":"ok"}">${e.auto?esc(KIND[e.kind]):e.count}</span>`}:{html:`<span class="pill pend">pending</span>`};return [t.name,p(a),p(b)]});
+    const p=e=>e?{html:`<span class="pill ${e.auto?"late":"ok"}">${e.auto?esc(autoLbl(e)):e.count}</span>`}:{html:`<span class="pill pend">pending</span>`};return [t.name,p(a),p(b)]});
   view().innerHTML=`<div class="card"><h2>Today – ${dmy(d)}</h2>${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
 }
 
@@ -897,7 +900,7 @@ async function start(){
       const lo=p.from>a?p.from:a, hi=p.to<b?p.to:b; if(lo>hi)continue;
       for(const d of eachDay(lo,hi)){
         const id=eid(d,p.shift,p.trade); if(ids.has(id)||!(live.has(d)||d===t0))continue; ids.add(id);
-        out.push({id,date:d,shift:p.shift,trade:p.trade,count:0,remarks:KIND[p.kind]+(p.note?" – "+p.note:""),auto:true,kind:p.kind,periodId:p.id,periodTo:p.to,by:p.by||"",byEmail:p.byEmail||"",at:p.at,late:false});
+        out.push({id,date:d,shift:p.shift,trade:p.trade,count:0,remarks:p.kind==="other"?p.note:KIND[p.kind]+(p.note?" – "+p.note:""),auto:true,kind:p.kind,periodId:p.id,periodTo:p.to,by:p.by||"",byEmail:p.byEmail||"",at:p.at,late:false});
       }
     }
     return out;
