@@ -376,7 +376,8 @@ function dutyPrompt(force){
 /* ---- Entry ---- */
 async function vEntry(){
   const admin=isAdmin();
-  const last=ls.get("nut_last",{shift:(new Date().getHours()<12?"1":"2"),trade:TRADES[0]?.id,name:""});
+  const last={shift:(new Date().getHours()<12?"1":"2"),trade:TRADES[0]?.id,name:"",...ls.get("nut_last",{})};
+  if(!["1","2"].includes(last.shift))last.shift=new Date().getHours()<12?"1":"2";
   let date=today();
   view().innerHTML=`
   <div class="card ent red" id="eCard">
