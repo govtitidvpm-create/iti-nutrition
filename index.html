@@ -73,7 +73,23 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 .modalbg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
 .modalbox{background:#fff;border-radius:14px;max-width:420px;width:100%;padding:20px;text-align:center;border-top:6px solid var(--o)}
 .modalbox h3{margin:0 0 8px;font-size:20px}
-@media print{header,nav,.noprint,button{display:none!important}body{background:#fff}.card{border:0}body.prone .card:not(.prsel){display:none!important}}
+#printArea{display:none}
+.ml{font-family:"Noto Sans Malayalam","Manjari","Kartika","Nirmala UI",sans-serif}
+.pslip{border:3px solid #000;border-radius:12px;padding:22px 18px;text-align:center;max-width:520px;margin:0 auto 18px;color:#000;page-break-inside:avoid}
+.pslip .t1{font-size:22px;font-weight:700}.pslip .t2{font-size:26px;font-weight:700;margin-top:6px}
+.pslip .dt{font-size:30px;font-weight:700;margin-top:10px}
+.pslip .sh{font-size:40px;font-weight:800;margin:14px 0 6px;border-top:2px dashed #000;border-bottom:2px dashed #000;padding:10px 0}
+.pslip .lbl{font-size:26px;font-weight:700;margin-top:10px}
+.pslip .big{font-size:120px;font-weight:800;line-height:1.05}
+.pslip .sg{margin-top:26px;font-size:20px;text-align:left}
+.osheet{color:#000;font-family:Arial,sans-serif;page-break-after:always}
+.osheet table{width:100%;border-collapse:collapse;font-size:12px}
+.osheet td,.osheet th{border:1px solid #000;padding:5px 6px}
+.osheet th{font-weight:700;text-align:center;background:#fff!important;color:#000!important}.osheet td.c{text-align:center}
+.osheet h1{font-size:15px;text-align:center;margin:0;border:1px solid #000;border-bottom:0;padding:7px}
+.osheet .sig{margin-top:34px;text-align:right;font-size:12px;font-weight:700}
+@media print{header,nav,.noprint,button{display:none!important}body{background:#fff}.card{border:0}
+ body.pa header,body.pa nav,body.pa #view,body.pa .notice{display:none!important}body.pa #printArea{display:block}}
 </style>
 </head>
 <body>
@@ -103,7 +119,7 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 <div id="app" class="hide">
   <nav id="tabs"></nav>
   <div id="notice" class="notice hide"></div>
-  <main id="view"></main>
+  <main id="view"></main><div id="printArea"></div>
 </div>
 
 <script type="module">
@@ -237,13 +253,31 @@ function summarize(entries,dailyMap,date){
   return out;
 }
 const dailyMapOf=arr=>Object.fromEntries(arr.map(d=>[d.date,d]));
+/* Supplier text = very short Malayalam, total trainees only (one shift per message) */
+const SHML={1:"ഒന്നാം ഷിഫ്റ്റ്",2:"രണ്ടാം ഷിഫ്റ്റ്"};
 function slipText(date,sm){
-  return `${S.inst}\nNUTRITION PROGRAMME – ${dmy(date)}\n\nShift 1: ${sm[1].n} trainees → Milk ${fmt(sm[1].milk)} L, ${sm.item} ${fmt(sm[1].item)}\nShift 2: ${sm[2].n} trainees → Milk ${fmt(sm[2].milk)} L, ${sm.item} ${fmt(sm[2].item)}\n\nTOTAL: ${sm.n} trainees\nMilk: ${fmt(sm.milk)} litres\n${sm.item}: ${fmt(sm.itemQty)} nos`;
+  return `ന്യൂട്രീഷൻ – ${dmy(date)}\n${SHML[1]}: ${sm[1].n}\n${SHML[2]}: ${sm[2].n}\nആകെ കുട്ടികൾ: ${sm.n}`;
 }
-
 function slipShiftText(date,sm,sh){
-  const x=sm[sh];
-  return `${S.inst}\nNUTRITION PROGRAMME – ${dmy(date)}\nSHIFT ${sh}\n\nTrainees: ${x.n}\nMilk: ${fmt(x.milk)} litres\n${sm.item}: ${fmt(x.item)} nos`;
+  return `ന്യൂട്രീഷൻ – ${dmy(date)}\n${SHML[sh]}\nആകെ കുട്ടികൾ: ${sm[sh].n}`;
+}
+/* printing: build into #printArea, show only that while printing */
+function printArea(html){
+  const pa=$("#printArea"); pa.innerHTML=html; document.body.classList.add("pa");
+  const done=()=>{document.body.classList.remove("pa");pa.innerHTML=""; window.removeEventListener("afterprint",done)};
+  window.addEventListener("afterprint",done); try{window.print()}catch(e){done()} setTimeout(done,60000);
+}
+const slipBox=(date,sm,sh)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐടിഐ ധനുവച്ചപുരം</div><div class="t2">ന്യൂട്രീഷൻ</div>
+  <div class="dt">${dmy(date)}</div><div class="sh">${SHML[sh]}</div><div class="lbl">ആകെ കുട്ടികൾ</div><div class="big">${sm[sh].n}</div>
+  <div class="sg">സ്വീകരിച്ചത് (ഒപ്പ്): ____________</div></div>`;
+function sheetHtml(date,sm,ents,sh){
+  const rows=TRADES.map((t,i)=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
+    return `<tr style="height:30px"><td class="c">${i+1}</td><td>${esc(t.name.toUpperCase())} (${esc(t.id)})</td><td class="c">${e?e.count:""}</td><td class="c">${e?fmt(e.count*S.milkPerHead):""}</td><td class="c">${e?fmt(e.count*S.itemPerHead):""}</td><td>${e?esc(e.remarks||""):""}</td></tr>`}).join("");
+  return `<div class="osheet"><h1>${esc(S.inst)} NUTRITION PROGRAMME</h1><table>
+    <tr><th style="width:60px">DATE</th><th colspan="2">${dmy(date)}</th><th>SHIFT</th><th colspan="2">${sh==="1"?"FIRST":"SECOND"}</th></tr>
+    <tr style="height:44px"><th>SL NO</th><th>NAME OF TRADE WITH BATCH</th><th>No of Trainees</th><th>Quantity of Milk in litres</th><th>Qty of Bread/ Egg/Banana<div style="font-weight:400;font-size:10px">(${esc(sm.item)})</div></th><th>Remarks</th></tr>
+    ${rows}<tr style="height:30px"><td colspan="2" style="text-align:right;font-weight:700">Total</td><td class="c"><b>${sm[sh].n}</b></td><td class="c"><b>${fmt(sm[sh].milk)}</b></td><td class="c"><b>${fmt(sm[sh].item)}</b></td><td></td></tr></table>
+    <div class="sig">NAME &amp; SIG. OF THE OFFICIAL ______________________ &nbsp; Date: ____ / ____ / ______</div></div>`;
 }
 const phoneFor=()=>S.supplierPhone;   // one supplier for both shifts
 
@@ -620,22 +654,23 @@ async function vDash(){
           <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm[sh].item)}</b></div></div>
           <pre style="background:#fff;padding:10px;border-radius:8px;white-space:pre-wrap;margin:0 0 8px">${esc(st)}</pre>
           ${pend>0&&!none?`<div class="msg err noprint">⚠ ${pend} trade(s) have not entered Shift ${sh} yet – the slip total may rise.</div>`:""}
-          ${none?`<div class="msg err noprint">No Shift ${sh} entries yet – nothing to send.</div>`:`<p class="noprint" style="margin:0"><a href="https://wa.me/${esc(phoneFor(sh))}?text=${encodeURIComponent(st)}" target="_blank" rel="noopener" data-wa="${sh}" style="${btn}">📲 Send Shift ${sh} to supplier on WhatsApp</a> <button class="sec" data-cps="${sh}">Copy</button> <button class="sec" data-prs="${sh}">🖨 Print Shift ${sh} slip</button></p>`}
+          ${none?`<div class="msg err noprint">No Shift ${sh} entries yet – nothing to send.</div>`:`<p class="noprint" style="margin:0"><a href="https://wa.me/${esc(phoneFor(sh))}?text=${encodeURIComponent(st)}" target="_blank" rel="noopener" data-wa="${sh}" style="${btn}">📲 Send Shift ${sh} to supplier on WhatsApp</a> <button class="sec" data-cps="${sh}">Copy</button> <button class="sec" data-prs="${sh}">🖨 Print supplier slip (മലയാളം)</button></p>`}
+          <p class="noprint" style="margin:8px 0 0"><button class="sec" data-pof="${sh}">🖨 Print office sheet – Shift ${sh}</button></p>
         </div>
         ${tbl("dash"+sh,["Trade","Trainees","Milk (L)",sm.item,"Remarks"],rows,{num:[1,2,3]})}</div>`};
     $("#dBody").innerHTML=`
       <div class="card"><h2>Supplier slip – ${dmy(date)} (whole day, both shifts)</h2>
         <div class="kpi"><div>Trainees<b>${sm.n}</b></div><div>Milk (L)<b>${fmt(sm.milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm.itemQty)}</b></div></div>
         <pre style="background:#f3f4f6;padding:10px;border-radius:8px;white-space:pre-wrap">${esc(slip)}</pre>
-        <p class="noprint"><a id="wa" href="https://wa.me/${esc(S.supplierPhone)}?text=${encodeURIComponent(slip)}" target="_blank" rel="noopener" style="display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none">📲 Send whole day to supplier on WhatsApp</a> <button class="sec" id="cp">Copy</button> <button class="sec" id="prAll">🖨 Print</button></p></div>
+        <p class="noprint"><a id="wa" href="https://wa.me/${esc(S.supplierPhone)}?text=${encodeURIComponent(slip)}" target="_blank" rel="noopener" style="display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none">📲 Send whole day to supplier on WhatsApp</a> <button class="sec" id="cp">Copy</button> <button class="sec" id="prAll">🖨 Print supplier slips (both shifts)</button></p></div>
       ${sec("1")}${sec("2")}`;
     $("#cp").onclick=()=>navigator.clipboard?.writeText(slip).then(()=>($("#cp").textContent="Copied ✔"));
-    $("#prAll").onclick=()=>window.print();
+    $("#prAll").onclick=()=>printArea(slipBox(date,sm,"1")+slipBox(date,sm,"2"));
     ["1","2"].forEach(sh=>{
       const cp=document.querySelector(`[data-cps="${sh}"]`), pr=document.querySelector(`[data-prs="${sh}"]`);
       if(cp)cp.onclick=()=>navigator.clipboard?.writeText(slipShiftText(date,sm,sh)).then(()=>(cp.textContent="Copied ✔"));
-      if(pr)pr.onclick=()=>{const c=$("#shcard"+sh);c.classList.add("prsel");document.body.classList.add("prone");
-        try{window.print()}finally{setTimeout(()=>{c.classList.remove("prsel");document.body.classList.remove("prone")},500)}};
+      if(pr)pr.onclick=()=>printArea(slipBox(date,sm,sh));
+      const po=document.querySelector(`[data-pof="${sh}"]`); if(po)po.onclick=()=>printArea(sheetHtml(date,sm,ents,sh));
     });
   };
   $("#dDate").onchange=load; load();
