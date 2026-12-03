@@ -144,8 +144,8 @@ const DEFAULT_TRADES = [
  "OAMT|Operator Advanced Machine Tools","TR|Turner","WL-GG|Welder (GMAW & GTAW)","WL|Welder (General)","WM|Wireman"
 ].join("\n");
 const DEFAULT_SETTINGS = {
-  inst:"GOVT. ITI DHANUVACHAPURAM", milkPerHead:0.15, itemPerHead:1,
-  cutoff1:"10:30", cutoff2:"14:30", defaultItem:"Bread", items:"Bread,Egg,Banana",
+  inst:"GOVT. ITI DHANUVACHAPURAM", milkPerHead:0.15,
+  cutoff1:"10:30", cutoff2:"14:30",
   supplierPhone:"919995028659", trades:DEFAULT_TRADES
 };
 
@@ -243,14 +243,23 @@ document.addEventListener("click",e=>{
 });
 
 /* ------------------------- computing ------------------------- */
+const DEFAULT_MENU={1:{item:"Bread",qty:1},2:{item:"Egg",qty:1},3:{item:"Banana",qty:1},4:{item:"Bread",qty:1},5:{item:"Egg",qty:1}};
+const WDAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+/* item + quantity per trainee for a date, from the Mon–Fri menu (Sat/Sun use Friday's); ovItem = one-day item override */
+function menuFor(date,ovItem){
+  const dow=new Date(date+"T00:00:00").getDay(), key=(dow>=1&&dow<=5)?dow:5;
+  const m=(S.menu&&S.menu[key])||{item:"Bread",qty:1};
+  if(ovItem&&ovItem!==m.item){const o=Object.values(S.menu||{}).find(x=>x.item===ovItem);return {item:ovItem,qty:o?o.qty:m.qty}}
+  return {item:m.item,qty:m.qty};
+}
 function summarize(entries,dailyMap,date){
-  const out={};
+  const out={}, mn=menuFor(date,dailyMap[date]?.item);
   for(const sh of ["1","2"]){
     const es=entries.filter(e=>e.date===date&&e.shift===sh);
     const n=es.reduce((a,e)=>a+(+e.count||0),0);
-    out[sh]={n,milk:n*S.milkPerHead,item:n*S.itemPerHead,subs:es.length};
+    out[sh]={n,milk:n*S.milkPerHead,item:n*mn.qty,subs:es.length};
   }
-  out.item=dailyMap[date]?.item||S.defaultItem;
+  out.item=mn.item; out.per=mn.qty;
   out.n=out[1].n+out[2].n; out.milk=out[1].milk+out[2].milk; out.itemQty=out[1].item+out[2].item;
   return out;
 }
@@ -274,7 +283,7 @@ const slipBox=(date,sm,sh)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐ�
   <div class="sg">സ്വീകരിച്ചത് (ഒപ്പ്): ____________</div></div>`;
 function sheetHtml(date,sm,ents,sh){
   const rows=TRADES.map((t,i)=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
-    return `<tr style="height:30px"><td class="c">${i+1}</td><td>${esc(t.name.toUpperCase())} (${esc(t.id)})</td><td class="c">${e?e.count:""}</td><td class="c">${e?fmt(e.count*S.milkPerHead):""}</td><td class="c">${e?fmt(e.count*S.itemPerHead):""}</td><td>${e?esc(e.remarks||""):""}</td></tr>`}).join("");
+    return `<tr style="height:30px"><td class="c">${i+1}</td><td>${esc(t.name.toUpperCase())} (${esc(t.id)})</td><td class="c">${e?e.count:""}</td><td class="c">${e?fmt(e.count*S.milkPerHead):""}</td><td class="c">${e?fmt(e.count*sm.per):""}</td><td>${e?esc(e.remarks||""):""}</td></tr>`}).join("");
   return `<div class="osheet"><table>
     <colgroup><col style="width:9%"><col style="width:37%"><col style="width:12%"><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
     <tr><th class="ttl" colspan="6">${esc(S.inst)} NUTRITION PROGRAMME</th></tr>
@@ -443,7 +452,7 @@ async function vBulk(msgHtml=""){
   bulkDate=bulkDate||today(); bulkShift=bulkShift||(new Date().getHours()<12?"1":"2");
   const date=bulkDate, shift=bulkShift;
   const [allEnts,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
-  const ents=allEnts.filter(e=>e.shift===shift), item=dl[0]?.item||S.defaultItem;
+  const ents=allEnts.filter(e=>e.shift===shift), mn=menuFor(date,dl[0]?.item), item=mn.item;
   const by=Object.fromEntries(ents.map(e=>[e.trade,e]));
   const whoOf=e=>e?(e.editedByEmail||e.byEmail||e.by||"?"):"";
   const name0=ls.get("nut_last",{}).name||user?.displayName||user?.email||"";
@@ -477,7 +486,7 @@ async function vBulk(msgHtml=""){
       tr.firstElementChild.style.borderLeft="5px solid "+cls; st.innerHTML=html;
       if(!bad(v))tot+=v!==""?+v:(old!==""?+old:0);
     });
-    $("#bKpi").innerHTML=`<div>Total trainees<b>${tot}</b></div><div>Milk (L)<b>${fmt(tot*S.milkPerHead)}</b></div><div>${esc(item)}<b>${fmt(tot*S.itemPerHead)}</b></div><div>Not entered<b>${miss}</b></div>`;
+    $("#bKpi").innerHTML=`<div>Total trainees<b>${tot}</b></div><div>Milk (L)<b>${fmt(tot*S.milkPerHead)}</b></div><div>${esc(item)}<b>${fmt(tot*mn.qty)}</b></div><div>Not entered<b>${miss}</b></div>`;
   }
   inputs().forEach((i,ix,a)=>{i.oninput=()=>{$("#bConfirm").innerHTML="";paint()};
     i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();(a[ix+1]||$("#bSave")).focus()}};
@@ -537,7 +546,7 @@ async function vDist(){
   await loadQ();
   const date=today(), admin=isAdmin();
   const [ents,dl,logs]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date),DB.getLogs(date,date)]);
-  const item=dl[0]?.item||S.defaultItem, last=ls.get("nut_last",{}), d0=duty();
+  const mn=menuFor(date,dl[0]?.item), item=mn.item, last=ls.get("nut_last",{}), d0=duty();
   const rotTrades=TRADES.filter(t=>ROT.some(r=>r.trade===t.id));
   let selTrade=ls.get("nut_dtrade",null)||last.trade||d0?.trade;
   if(!rotTrades.find(t=>t.id===selTrade))selTrade=rotTrades[0]?.id;
@@ -577,8 +586,8 @@ async function vDist(){
     const tm=rows.reduce((a,t)=>a+by[t.id],0);
     $("#dList").innerHTML=`<h3 style="margin:14px 0 6px">Checklist – ${dmy(date)} (${esc(item)})</h3>
       <div class="scroll"><table><thead><tr><th style="width:44px">✔</th><th>Trade</th><th class="n">Trainees</th><th class="n">Milk (L)</th><th class="n">${esc(item)}</th></tr></thead><tbody>
-      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td><td class="n">${fmt(by[t.id]*S.itemPerHead)}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">No attendance entered yet today.</td></tr>`}
-      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td><td class="n">${fmt(tm*S.itemPerHead)}</td></tr></tbody></table></div>
+      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td><td class="n">${fmt(by[t.id]*mn.qty)}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">No attendance entered yet today.</td></tr>`}
+      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td><td class="n">${fmt(tm*mn.qty)}</td></tr></tbody></table></div>
       ${waiting.length?`<p class="muted">Attendance not yet entered: ${waiting.map(t=>esc(t.id)).join(", ")}</p>`:""}
       <p><button class="sec sm" id="dAll" ${done||blocked?"disabled":""}>Tick all</button> <button id="dDone" style="width:100%;font-size:18px;padding:14px;margin-top:8px" ${done||blocked?"disabled":""}>Complete distribution</button></p>`;
     document.querySelectorAll("[data-tr]").forEach(c=>c.onchange=()=>ls.set(key,[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr)));
@@ -642,12 +651,12 @@ async function vDash(){
     date=$("#dDate").value;
     const [ents,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
     const dm=dailyMapOf(dl), sm=summarize(ents,dm,date);
-    const items=S.items.split(",").map(x=>x.trim()).filter(Boolean);
+    const items=[...new Set(Object.values(S.menu||{}).map(x=>x.item).concat([sm.item]))];
     $("#dItem").innerHTML=items.map(i=>`<option ${i===sm.item?"selected":""}>${esc(i)}</option>`).join("");
     $("#dItem").onchange=async()=>{await DB.setDaily(date,{item:$("#dItem").value});await audit("item",`Item for ${dmy(date)} set to ${$("#dItem").value}`);load()};
     const sec=sh=>{
       const rows=TRADES.map(t=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
-        return [t.name,e?e.count:{html:`<span class="pill pend">pending</span>`},e?fmt(e.count*S.milkPerHead):"",e?fmt(e.count*S.itemPerHead):"",
+        return [t.name,e?e.count:{html:`<span class="pill pend">pending</span>`},e?fmt(e.count*S.milkPerHead):"",e?fmt(e.count*sm.per):"",
           e?{html:`${esc(e.remarks||"")}${e.late?` <span class="pill late">late</span>`:""}`}:""]});
       rows.push({_tot:1,c:["TOTAL",sm[sh].n,fmt(sm[sh].milk),fmt(sm[sh].item),""]});
       return `<div class="card" id="shcard${sh}"><h2>Shift ${sh} – ${sm[sh].subs} of ${TRADES.length} trades submitted</h2>
@@ -714,7 +723,7 @@ async function vReports(){
       const block=v=>{
         const es=ents.filter(e=>e.date===v), sm=summarize(es,dm,v);
         const rows=TRADES.map(t=>{const x=es.find(e=>e.trade===t.id&&e.shift==="1"),c=es.find(e=>e.trade===t.id&&e.shift==="2");
-          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*S.itemPerHead),whoTxt(x),whoTxt(c)]});
+          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*sm.per),whoTxt(x),whoTxt(c)]});
         rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"",""]});
         return `<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by"],rows,{num:[1,2,3,4,5]})}</div>`};
       b.innerHTML=`<p class="muted">Report for ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
@@ -759,11 +768,13 @@ async function vSettings(){
   view().innerHTML=`<div class="card"><h2>Settings</h2>
    <label>Institution name</label><input id="sInst" value="${esc(S.inst)}">
    <div class="row"><div><label>Milk per trainee (litres)</label><input id="sMilk" type="number" step="0.01" value="${S.milkPerHead}"></div>
-   <div><label>Bread/Egg/Banana per trainee</label><input id="sItem" type="number" step="0.5" value="${S.itemPerHead}"></div></div>
+</div>
    <div class="row"><div><label>Shift 1 entry closes at</label><input id="sC1" type="time" value="${S.cutoff1}"></div>
    <div><label>Shift 2 entry closes at</label><input id="sC2" type="time" value="${S.cutoff2}"></div></div>
-   <div class="row"><div><label>Items (comma separated)</label><input id="sItems" value="${esc(S.items)}"></div>
-   <div><label>Default item</label><input id="sDef" value="${esc(S.defaultItem)}"></div></div>
+   <label>Item &amp; quantity per trainee – Monday to Friday</label>
+   <div class="scroll"><table><thead><tr><th>Day</th><th>Item</th><th>Qty per trainee</th></tr></thead><tbody>
+   ${[1,2,3,4,5].map(d=>`<tr><td>${WDAYS[d]}</td><td><input id="mI${d}" value="${esc(S.menu[d].item)}" placeholder="e.g. Bread / Egg / Banana"></td><td><input id="mQ${d}" type="number" step="0.5" min="0.5" value="${S.menu[d].qty}" style="width:90px"></td></tr>`).join("")}
+   </tbody></table></div><p class="muted">Saturday / Sunday (if any entries are made) use Friday's item. The office can still change a single day's item from the Dashboard.</p>
    <label>Supplier WhatsApp number (with country code, digits only)</label><input id="sPh" value="${esc(S.supplierPhone)}">
    <label>Trades / batches – one per line as  CODE|Full name  (add batches like EL-A, EL-B if you feed them separately)</label>
    <textarea id="sTr" rows="14">${esc(S.trades)}</textarea>
@@ -774,22 +785,19 @@ async function vSettings(){
      <p><button id="stAdd">Add</button></p><div id="stMsg"></div><div id="stList"></div></div>`}
    ${DEMO?`<div class="card"><h2>Demo data</h2><p class="muted">Demo mode stores data only in this browser.</p><button class="warn" id="sClr">Clear demo data</button></div>`:""}`;
   $("#sSave").onclick=async()=>{
-    const n={inst:$("#sInst").value,milkPerHead:+$("#sMilk").value,itemPerHead:+$("#sItem").value,cutoff1:$("#sC1").value,cutoff2:$("#sC2").value,
-      items:$("#sItems").value,defaultItem:$("#sDef").value,supplierPhone:$("#sPh").value.replace(/\D/g,""),trades:$("#sTr").value};
+    const n={inst:$("#sInst").value,milkPerHead:+$("#sMilk").value,cutoff1:$("#sC1").value,cutoff2:$("#sC2").value,
+      menu:Object.fromEntries([1,2,3,4,5].map(d=>[d,{item:$("#mI"+d).value.trim(),qty:+$("#mQ"+d).value}])),supplierPhone:$("#sPh").value.replace(/\D/g,""),trades:$("#sTr").value};
     const bad=[];
     if(!(n.milkPerHead>0&&n.milkPerHead<=2))bad.push("Milk per trainee must be between 0 and 2 litres");
-    if(!(n.itemPerHead>0))bad.push("Item per trainee must be more than 0");
+    [1,2,3,4,5].forEach(d=>{const m=n.menu[d];if(!m.item)bad.push(WDAYS[d]+": enter the item");if(!(m.qty>0))bad.push(WDAYS[d]+": quantity must be more than 0")});
     if(!n.cutoff1||!n.cutoff2)bad.push("Both cut-off times are needed");
-    const its=n.items.split(",").map(x=>x.trim()).filter(Boolean); if(!its.length)bad.push("Enter at least one item");
-    if(!its.includes(n.defaultItem.trim()))bad.push("Default item must be one of the items");
     if(n.supplierPhone.length<10)bad.push("Supplier number looks too short");
     const tl=parseTrades(n.trades), ids=tl.map(t=>t.id);
     if(!tl.length)bad.push("Trade list is empty");
     const dup=ids.filter((x,i)=>ids.indexOf(x)!==i); if(dup.length)bad.push("Duplicate trade codes: "+[...new Set(dup)].join(", "));
     const lost=[...new Set(ROT.map(r=>r.trade))].filter(t=>!ids.includes(t));
     if(bad.length){$("#sMsg").innerHTML=`<div class="msg err">Not saved:<br>• ${bad.map(esc).join("<br>• ")}</div>`;return}
-    n.defaultItem=n.defaultItem.trim();
-    await DB.saveSettings(n); await audit("settings",`Settings saved (milk ${n.milkPerHead} L, item ${n.itemPerHead}, cut-offs ${n.cutoff1}/${n.cutoff2})`); S=n; TRADES=parseTrades(S.trades); $("#sMsg").innerHTML=`<div class="msg ok">Saved ✔</div>`+(lost.length?`<div class="msg err">⚠ These rotation trade codes are no longer in the trade list, so their batches will not get notifications: ${lost.map(esc).join(", ")}</div>`:"");
+    await DB.saveSettings(n); await audit("settings",`Settings saved (milk ${n.milkPerHead} L, menu ${[1,2,3,4,5].map(d=>WDAYS[d].slice(0,3)+" "+n.menu[d].item+" x"+n.menu[d].qty).join(", ")}, cut-offs ${n.cutoff1}/${n.cutoff2})`); S=n; TRADES=parseTrades(S.trades); $("#sMsg").innerHTML=`<div class="msg ok">Saved ✔</div>`+(lost.length?`<div class="msg err">⚠ These rotation trade codes are no longer in the trade list, so their batches will not get notifications: ${lost.map(esc).join(", ")}</div>`:"");
   };
   if(!DEMO){
     const draw=async()=>{const l=(await DB.listStaff()).sort((a,b)=>a.email.localeCompare(b.email));
@@ -813,7 +821,9 @@ function setRoleBtn(){
   else b.classList.add("hide");
 }
 async function start(){
-  S=await DB.getSettings(); S.trades=S.trades.split("\n").map(l=>{const i=l.indexOf("|");const k=l.slice(0,i).trim();return LEGACY[k]?LEGACY[k]+l.slice(i):l}).join("\n"); TRADES=parseTrades(S.trades);
+  S=await DB.getSettings();
+  if(!S.menu||!S.menu[1])S.menu=S.defaultItem?Object.fromEntries([1,2,3,4,5].map(d=>[d,{item:S.defaultItem,qty:S.itemPerHead||1}])):JSON.parse(JSON.stringify(DEFAULT_MENU));   // older saved settings keep their old item/qty
+  S.trades=S.trades.split("\n").map(l=>{const i=l.indexOf("|");const k=l.slice(0,i).trim();return LEGACY[k]?LEGACY[k]+l.slice(i):l}).join("\n"); TRADES=parseTrades(S.trades);
   $("#login").classList.add("hide"); $("#app").classList.remove("hide");
   $("#who").textContent=(user?.email||"")+(DEMO?"":` · ${isAdminUser?"Office":isStaffUser?"Approved staff":"Instructor"}`);
   officeView=DEMO?ls.get("nut_office",false):isStaffUser;
