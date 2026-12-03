@@ -645,31 +645,25 @@ async function vDash(){
     const items=S.items.split(",").map(x=>x.trim()).filter(Boolean);
     $("#dItem").innerHTML=items.map(i=>`<option ${i===sm.item?"selected":""}>${esc(i)}</option>`).join("");
     $("#dItem").onchange=async()=>{await DB.setDaily(date,{item:$("#dItem").value});await audit("item",`Item for ${dmy(date)} set to ${$("#dItem").value}`);load()};
-    const slip=slipText(date,sm);
     const sec=sh=>{
       const rows=TRADES.map(t=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
         return [t.name,e?e.count:{html:`<span class="pill pend">pending</span>`},e?fmt(e.count*S.milkPerHead):"",e?fmt(e.count*S.itemPerHead):"",
           e?{html:`${esc(e.remarks||"")}${e.late?` <span class="pill late">late</span>`:""}`}:""]});
       rows.push({_tot:1,c:["TOTAL",sm[sh].n,fmt(sm[sh].milk),fmt(sm[sh].item),""]});
+      return `<div class="card" id="shcard${sh}"><h2>Shift ${sh} – ${sm[sh].subs} of ${TRADES.length} trades submitted</h2>
+        <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm[sh].item)}</b></div></div>
+        <p class="noprint"><button class="sec" data-pof="${sh}">🖨 Print office sheet – Shift ${sh}</button></p>
+        ${tbl("dash"+sh,["Trade","Trainees","Milk (L)",sm.item,"Remarks"],rows,{num:[1,2,3]})}</div>`};
+    const send=sh=>{
       const st=slipShiftText(date,sm,sh), pend=TRADES.length-sm[sh].subs, none=sm[sh].n===0;
       const btn=`display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none`;
-      return `<div class="card" id="shcard${sh}"><h2>Shift ${sh} – ${sm[sh].subs} of ${TRADES.length} trades submitted</h2>
-        <div class="card" style="background:var(--g2);margin-bottom:10px"><h2 style="font-size:15px">📦 Supplier slip – Shift ${sh}</h2>
-          <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm[sh].item)}</b></div></div>
-          <pre style="background:#fff;padding:10px;border-radius:8px;white-space:pre-wrap;margin:0 0 8px">${esc(st)}</pre>
-          ${pend>0&&!none?`<div class="msg err noprint">⚠ ${pend} trade(s) have not entered Shift ${sh} yet – the slip total may rise.</div>`:""}
-          ${none?`<div class="msg err noprint">No Shift ${sh} entries yet – nothing to send.</div>`:`<p class="noprint" style="margin:0"><a href="https://wa.me/${esc(phoneFor(sh))}?text=${encodeURIComponent(st)}" target="_blank" rel="noopener" data-wa="${sh}" style="${btn}">📲 Send Shift ${sh} to supplier on WhatsApp</a> <button class="sec" data-cps="${sh}">Copy</button> <button class="sec" data-prs="${sh}">🖨 Print supplier slip (മലയാളം)</button></p>`}
-          <p class="noprint" style="margin:8px 0 0"><button class="sec" data-pof="${sh}">🖨 Print office sheet – Shift ${sh}</button></p>
-        </div>
-        ${tbl("dash"+sh,["Trade","Trainees","Milk (L)",sm.item,"Remarks"],rows,{num:[1,2,3]})}</div>`};
+      return `<div class="card" style="background:var(--g2);margin-bottom:10px"><h2 style="font-size:16px">Shift ${sh} – ${SHML[sh]} · <b>${sm[sh].n}</b> trainees</h2>
+        <pre style="background:#fff;padding:10px;border-radius:8px;white-space:pre-wrap;margin:0 0 8px" class="ml">${esc(st)}</pre>
+        ${pend>0&&!none?`<div class="msg err noprint">⚠ ${pend} trade(s) have not entered Shift ${sh} yet – the total may rise.</div>`:""}
+        ${none?`<div class="msg err noprint">No Shift ${sh} entries yet – nothing to send.</div>`:`<p class="noprint" style="margin:0"><a href="https://wa.me/${esc(phoneFor(sh))}?text=${encodeURIComponent(st)}" target="_blank" rel="noopener" data-wa="${sh}" style="${btn}">📲 Send Shift ${sh} on WhatsApp</a> <button class="sec" data-cps="${sh}">Copy</button> <button class="sec" data-prs="${sh}">🖨 Print slip</button></p>`}</div>`};
     $("#dBody").innerHTML=`
-      <div class="card"><h2>Supplier slip – ${dmy(date)} (whole day, both shifts)</h2>
-        <div class="kpi"><div>Trainees<b>${sm.n}</b></div><div>Milk (L)<b>${fmt(sm.milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm.itemQty)}</b></div></div>
-        <pre style="background:#f3f4f6;padding:10px;border-radius:8px;white-space:pre-wrap">${esc(slip)}</pre>
-        <p class="noprint"><a id="wa" href="https://wa.me/${esc(S.supplierPhone)}?text=${encodeURIComponent(slip)}" target="_blank" rel="noopener" style="display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none">📲 Send whole day to supplier on WhatsApp</a> <button class="sec" id="cp">Copy</button> <button class="sec" id="prAll">🖨 Print supplier slips (both shifts)</button></p></div>
+      <div class="card"><h2>📦 Send to supplier – ${dmy(date)}</h2><p class="muted">Each shift is sent separately (Malayalam message, total trainees only).</p>${send("1")}${send("2")}</div>
       ${sec("1")}${sec("2")}`;
-    $("#cp").onclick=()=>navigator.clipboard?.writeText(slip).then(()=>($("#cp").textContent="Copied ✔"));
-    $("#prAll").onclick=()=>printArea(slipBox(date,sm,"1")+slipBox(date,sm,"2"));
     ["1","2"].forEach(sh=>{
       const cp=document.querySelector(`[data-cps="${sh}"]`), pr=document.querySelector(`[data-prs="${sh}"]`);
       if(cp)cp.onclick=()=>navigator.clipboard?.writeText(slipShiftText(date,sm,sh)).then(()=>(cp.textContent="Copied ✔"));
