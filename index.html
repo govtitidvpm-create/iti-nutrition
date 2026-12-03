@@ -606,7 +606,7 @@ async function vDist(){
   const [ents,dl,logs]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date),DB.getLogs(date,date)]);
   const mn=menuFor(date,dl[0]?.item), item=mn.item, last=ls.get("nut_last",{}), d0=duty();
   const rotTrades=TRADES.filter(t=>ROT.some(r=>r.trade===t.id));
-  let selTrade=ls.get("nut_dtrade",null)||last.trade||d0?.trade;
+  let selTrade=d0?.trade||ls.get("nut_dtrade",null)||last.trade;   // today's duty trade first (until distribution is done), else the trade remembered on this device
   if(!rotTrades.find(t=>t.id===selTrade))selTrade=rotTrades[0]?.id;
   view().innerHTML=`
   <div class="card"><h2>Distribution rotation</h2>${qWarn()}<div id="dUp">${upHtml()}</div></div>
