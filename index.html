@@ -86,7 +86,7 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 .osheet{color:#000;font-family:Arial,sans-serif;page-break-after:always}
 .osheet{padding:0 2px 0 1px}
 .osheet table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border-top:1px solid #000;border-left:1px solid #000;font-size:12px}
-.osheet td,.osheet th{border:0;border-right:1px solid #000;border-bottom:1px solid #000;padding:2px 6px;line-height:14px;background:#fff!important;color:#000!important;vertical-align:middle;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.osheet td,.osheet th{border:0;border-right:1px solid #000;border-bottom:1px solid #000;padding:2px 6px;line-height:14px;background:none!important;color:#000!important;vertical-align:middle;box-sizing:border-box}
 .osheet th{font-weight:700;text-align:center}.osheet td.c{text-align:center}
 .osheet th.ttl{font-size:15px;line-height:20px}
 .osheet tr{page-break-inside:avoid}
@@ -240,7 +240,7 @@ function tbl(id,head,rows,opts={}){
   const h=head.map((x,i)=>`<th class="${opts.num?.includes(i)?"n":""}">${esc(x)}</th>`).join("");
   const b=rows.map(r=>`<tr class="${r._tot?"tot":""}">${(r.c||r).map((c,i)=>`<td class="${opts.num?.includes(i)?"n":""}">${c?.html??esc(c)}</td>`).join("")}</tr>`).join("");
   return `<div class="scroll"><table><thead><tr>${h}</tr></thead><tbody>${b||`<tr><td colspan="${head.length}" class="muted">No data</td></tr>`}</tbody></table></div>
-  <p class="noprint"><button class="sec sm" data-csv="${id}">⬇ Download Excel/CSV</button> <button class="sec sm" onclick="window.print()">🖨 Print / PDF</button></p>`;
+  <p class="noprint"><button class="sec sm" data-csv="${id}">⬇ Download Excel/CSV</button></p>`;
 }
 document.addEventListener("click",e=>{
   const id=e.target?.dataset?.csv; if(!id)return;
