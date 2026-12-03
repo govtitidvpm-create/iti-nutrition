@@ -16,7 +16,7 @@
  ITI NUTRITION PROGRAMME  -  single-file app (Firebase + GitHub Pages)
 =====================================================================
  Setup:
-  - Firebase:  Authentication -> Google sign-in enabled; Firestore created.
+  - Firebase: Authentication -> Google sign-in enabled; Firestore created.
   - Firestore rules: use the separate firestore.rules file (Publish).
   - FIREBASE_CONFIG and ADMIN_EMAILS are set in the script below.
     The admin e-mails must also be listed in firestore.rules.
@@ -249,7 +249,7 @@ function tbl(id,head,rows,opts={}){
   const h=head.map((x,i)=>`<th class="${opts.num?.includes(i)?"n":""}">${esc(x)}</th>`).join("");
   const b=rows.map(r=>`<tr class="${r._tot?"tot":""}">${(r.c||r).map((c,i)=>`<td class="${opts.num?.includes(i)?"n":""}">${c?.html??esc(c)}</td>`).join("")}</tr>`).join("");
   return `<div class="scroll"><table><thead><tr>${h}</tr></thead><tbody>${b||`<tr><td colspan="${head.length}" class="muted">No data</td></tr>`}</tbody></table></div>
-  <p class="noprint"><button class="sec sm" data-csv="${id}">⬇ Download Excel/CSV</button></p>`;
+  ${isAdmin()?`<p class="noprint"><button class="sec sm" data-csv="${id}">⬇ Download Excel/CSV</button></p>`:""}`;
 }
 document.addEventListener("click",e=>{
   const id=e.target?.dataset?.csv; if(!id)return;
@@ -626,6 +626,8 @@ async function vDist(){
     <label>Your trade</label><select id="dTrade">${rotTrades.map(t=>`<option value="${esc(t.id)}" ${t.id===selTrade?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
     <label>Batch</label><select id="dBatch"></select>
     <label>Your name</label><input id="dName" value="${esc(last.name||"")}">
+    <label>Item given today</label><select id="dItemSel">${[...new Set([item,...Object.values(S.menu||{}).map(x=>x.item)])].map(i=>`<option ${i===item?"selected":""}>${esc(i)}</option>`).join("")}</select>
+    <div id="dItemNote"></div>
     <div id="dInfo"></div><div id="dList"></div><div id="dMsg"></div>
   </div>
   ${admin?`<div class="card noprint"><h2>Office: rotation control</h2>
@@ -640,6 +642,8 @@ async function vDist(){
     drawList();
   }
   function drawList(){
+    const selItem=$("#dItemSel").value, smn=menuFor(date,selItem);
+    $("#dItemNote").innerHTML=selItem!==item?`<div class="msg info">Planned item today was <b>${esc(item)}</b>. On Complete, today's item will be changed to <b>${esc(selItem)}</b> in the reports and supplier totals.</div>`:"";
     const batch=$("#dBatch").value; if(!batch){$("#dList").innerHTML="";return}
     const key=`nut_tk_${date}_${batch}`, ticked=new Set(ls.get(key,[]));
     const done=logs.find(l=>l.batch===batch);
@@ -654,10 +658,10 @@ async function vDist(){
     if(!done&&Q.lastDone===date)info=`<div class="msg info">Today's distribution is already completed${logs[0]?` (${esc(logs[0].batch)})`:""}. ${admin?"Office can still record another batch if needed.":"No other batch needs to distribute today."}</div>`;
     $("#dInfo").innerHTML=info;
     const tm=rows.reduce((a,t)=>a+by[t.id],0);
-    $("#dList").innerHTML=`<h3 style="margin:14px 0 6px">Checklist – ${dmy(date)} (${esc(item)})</h3>
-      <div class="scroll"><table><thead><tr><th style="width:44px">✔</th><th>Trade</th><th class="n">Trainees</th><th class="n">Milk (L)</th><th class="n">${esc(item)}</th></tr></thead><tbody>
-      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td><td class="n">${fmt(by[t.id]*mn.qty)}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">No attendance entered yet today.</td></tr>`}
-      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td><td class="n">${fmt(tm*mn.qty)}</td></tr></tbody></table></div>
+    $("#dList").innerHTML=`<h3 style="margin:14px 0 6px">Checklist – ${dmy(date)} (${esc(selItem)})</h3>
+      <div class="scroll"><table><thead><tr><th style="width:44px">✔</th><th>Trade</th><th class="n">Trainees</th><th class="n">Milk (L)</th><th class="n">${esc(selItem)}</th></tr></thead><tbody>
+      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td><td class="n">${fmt(by[t.id]*smn.qty)}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">No attendance entered yet today.</td></tr>`}
+      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td><td class="n">${fmt(tm*smn.qty)}</td></tr></tbody></table></div>
       ${waiting.length?`<p class="muted">Attendance not yet entered: ${waiting.map(t=>esc(t.id)).join(", ")}</p>`:""}
       <p><button class="sec sm" id="dAll" ${done||blocked?"disabled":""}>Tick all</button> <button id="dDone" style="width:100%;font-size:18px;padding:14px;margin-top:8px" ${done||blocked?"disabled":""}>Complete distribution</button></p>`;
     document.querySelectorAll("[data-tr]").forEach(c=>c.onchange=()=>ls.set(key,[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr)));
@@ -666,17 +670,21 @@ async function vDist(){
       const name=$("#dName").value.trim();
       if(!name){$("#dMsg").innerHTML=`<div class="msg err">Enter your name.</div>`;return}
       const un=[...document.querySelectorAll("[data-tr]")].filter(x=>!x.checked).map(x=>x.dataset.tr);
-      if(!un.length){finish(batch,name,[],"",key);return}
-      $("#dMsg").innerHTML=`<div class="msg err"><b>Not ticked:</b> ${un.map(i=>esc(trName(i))).join(", ")}<br>
+      const tr=ROTMAP[batch]?.trade;
+      $("#dMsg").innerHTML=`<div class="msg ${un.length?"err":"info"}" style="font-size:16px"><b>Confirm distribution</b>
+        <div style="margin:8px 0;line-height:1.7">Distributor: <b>${esc(trName(tr))}</b><br>Batch: <b style="font-size:20px">${esc(batch)}</b><br>
+        Item: <b>${esc(selItem)}</b> – ${fmt(tm*smn.qty)} · Milk ${fmt(tm*S.milkPerHead)} L for ${tm} trainees<br>By: <b>${esc(name)}</b></div>
+        ${un.length?`<b>Not ticked:</b> ${un.map(i=>esc(trName(i))).join(", ")}<br>
         <label>Reason (optional)</label><input id="dReason" placeholder="e.g. trade absent">
-        <label>Type <b>GO</b> to complete anyway</label><input id="dGo" autocomplete="off">
-        <p><button id="dOk" disabled>Confirm &amp; complete</button> <button class="sec" id="dBack">Back</button></p></div>`;
-      $("#dGo").oninput=()=>{$("#dOk").disabled=$("#dGo").value.trim().toUpperCase()!=="GO"};
+        <label>Type <b>GO</b> to complete anyway</label><input id="dGo" autocomplete="off">`:""}
+        <p><button id="dOk" ${un.length?"disabled":""}>Yes, complete</button> <button class="sec" id="dBack">Back</button></p></div>`;
+      if(un.length)$("#dGo").oninput=()=>{$("#dOk").disabled=$("#dGo").value.trim().toUpperCase()!=="GO"};
       $("#dBack").onclick=()=>{$("#dMsg").innerHTML=""};
-      $("#dOk").onclick=()=>finish(batch,name,un,$("#dReason").value.trim(),key);
+      $("#dOk").onclick=()=>finish(batch,name,un,un.length?$("#dReason").value.trim():"",key,selItem);
+      $("#dMsg").scrollIntoView({behavior:"smooth",block:"center"});
     };
   }
-  async function finish(batch,name,un,reason,key){
+  async function finish(batch,name,un,reason,key,selItem){
     $("#dDone")&&($("#dDone").disabled=true);
     try{
       await loadQ();
@@ -684,8 +692,9 @@ async function vDist(){
       if(prior){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(prior.by)} on another phone. Nothing more to do.</div>`;return}
       const tickedIds=[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr);
       const dd=duty();
-      await audit("distribution",`Distribution completed: ${batch}${un.length?` (not ticked: ${un.map(trName).join(", ")}${reason?` – ${reason}`:""})`:""}`);
-      await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,by:name,at:new Date().toISOString(),ticked:tickedIds,notTicked:un,reason,outOfTurn:!!(dd&&dd.code!==batch)});
+      if(selItem&&selItem!==item){await DB.setDaily(date,{item:selItem,itemBy:user?.email||name});await audit("item",`Item for ${dmy(date)} changed from ${item} to ${selItem} at distribution (${batch})`)}
+      await audit("distribution",`Distribution completed: ${batch} – ${selItem}${un.length?` (not ticked: ${un.map(trName).join(", ")}${reason?` – ${reason}`:""})`:""}`);
+      await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||item,by:name,at:new Date().toISOString(),ticked:tickedIds,notTicked:un,reason,outOfTurn:!!(dd&&dd.code!==batch)});
       Q.order=[...Q.order.filter(c=>c!==batch),batch]; Q.lastDone=date; await DB.saveQueue(Q);
       ls.set("nut_last",{...ls.get("nut_last",{}),name}); try{localStorage.removeItem(key)}catch{}
       await updateNotice(); renderTabs(); await vDist();
@@ -695,7 +704,7 @@ async function vDist(){
       if(again){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(again.by)} on another phone.</div>`;return}
       $("#dMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`;$("#dDone")&&($("#dDone").disabled=false)}
   }
-  $("#dTrade").onchange=fillBatches; $("#dBatch").onchange=drawList;
+  $("#dTrade").onchange=fillBatches; $("#dBatch").onchange=drawList; $("#dItemSel").onchange=()=>{$("#dMsg").innerHTML="";drawList()};
   if(admin)$("#aSave").onclick=async()=>{
     const c=$("#aBatch").value,i=Q.order.indexOf(c);
     Q.order=[...Q.order.slice(i),...Q.order.slice(0,i)]; Q.start=$("#aStart").value||Q.start; Q.lastDone="";
@@ -825,8 +834,8 @@ async function vReports(){
         b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows)}</div>`;
       }else{
         const logs=(await DB.getLogs(a,z)).sort((x,y)=>(x.at||"").localeCompare(y.at||""));
-        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),(l.notTicked||[]).map(trName).join(", ")||"–",l.reason||"",l.outOfTurn?"yes":""]);
-        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade","Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
+        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),l.item||"",l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),(l.notTicked||[]).map(trName).join(", ")||"–",l.reason||"",l.outOfTurn?"yes":""]);
+        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade","Item","Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
       }
     }
   }
@@ -899,8 +908,8 @@ async function vSettings(){
         head=["Type","Trade","Shift","From","To","Remark","Set by","Saved at"];
         rows=(await DB.getPeriods(f,t)).sort((a,b)=>a.from.localeCompare(b.from)).map(p=>[KIND[p.kind],trName(p.trade),p.shift,dmy(p.from),dmy(p.to),p.note||"",p.byEmail||p.by||"",p.at?new Date(p.at).toLocaleString():""]);
       }else if(k==="dist"){
-        head=["Date","Batch","Trade","Completed by","Time","Not distributed","Reason","Out of turn"];
-        rows=(await DB.getLogs(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>[dmy(l.date),l.batch,trName(l.trade),l.by||"",l.at?new Date(l.at).toLocaleTimeString():"",(l.notTicked||[]).map(trName).join(", "),l.reason||"",l.outOfTurn?"yes":""]);
+        head=["Date","Batch","Trade","Item","Completed by","Time","Not distributed","Reason","Out of turn"];
+        rows=(await DB.getLogs(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>[dmy(l.date),l.batch,trName(l.trade),l.item||"",l.by||"",l.at?new Date(l.at).toLocaleTimeString():"",(l.notTicked||[]).map(trName).join(", "),l.reason||"",l.outOfTurn?"yes":""]);
       }else{
         head=["When","Who (Gmail)","Type","What"];
         rows=(await DB.getAudit(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(x=>[x.at?new Date(x.at).toLocaleString():"",x.by,x.type,x.detail]);
