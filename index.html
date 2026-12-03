@@ -675,24 +675,42 @@ async function vDash(){
 }
 
 /* ---- Reports ---- */
-const REPORTS=[["daily","Daily report"],["monthly","Monthly summary"],["trade","Trade-wise"],["missing","Missing & late"],["distlog","Distribution history"],["audit","Audit log (who changed what)"]];
+const REPORTS=[["daily","Daily report"],["monthly","Date-wise summary"],["trade","Trade-wise"],["missing","Missing & late"],["distlog","Distribution history"],["audit","Audit log (who changed what)"]];
 async function vReports(){
-  const rp=ls.get("nut_rp","daily"), m=ls.get("nut_rm",today().slice(0,7));
+  const rp=ls.get("nut_rp","daily");
+  let from=ls.get("nut_rf",today()), to=ls.get("nut_rt",today());
+  if(from>to)from=to;
   view().innerHTML=`<div class="card noprint"><div class="row"><div><label>Report</label><select id="rType">${REPORTS.map(([k,l])=>`<option value="${k}" ${k===rp?"selected":""}>${l}</option>`).join("")}</select></div>
-    <div id="rDateWrap"><label id="rLbl"></label><input id="rIn"></div></div></div><div id="rBody"></div>`;
-  const setInput=()=>{const k=$("#rType").value,isD=k==="daily";$("#rLbl").textContent=isD?"Date":"Month";
-    const cur=$("#rIn");cur.type=isD?"date":"month";cur.value=isD?today():today().slice(0,7);};
+    <div><label>From</label><input type="date" id="rFrom" value="${from}"></div><div><label>To</label><input type="date" id="rTo" value="${to}"></div></div>
+    <p style="margin:8px 0 0"><button class="sec sm" data-pre="today">Today</button> <button class="sec sm" data-pre="week">Last 7 days</button> <button class="sec sm" data-pre="month">This month</button> <button class="sec sm" data-pre="last">Last month</button></p></div><div id="rBody"></div>`;
+  const dstr=d=>ymd(d);
+  function preset(p){
+    const t=new Date(today()+"T00:00:00"); let f,e=today();
+    if(p==="today")f=e;
+    else if(p==="week"){const d=new Date(t);d.setDate(d.getDate()-6);f=dstr(d)}
+    else if(p==="month")f=e.slice(0,7)+"-01";
+    else{const d=new Date(t.getFullYear(),t.getMonth()-1,1);f=dstr(d);e=monthEnd(f.slice(0,7))}
+    $("#rFrom").value=f;$("#rTo").value=e;run();
+  }
   async function run(){
-    const k=$("#rType").value, v=$("#rIn").value; ls.set("nut_rp",k); if(k==="daily")ls.set("nut_rd",v);else ls.set("nut_rm",v);
-    const b=$("#rBody");
+    const k=$("#rType").value; let a=$("#rFrom").value, z=$("#rTo").value; const b=$("#rBody");
+    if(!a||!z){b.innerHTML=`<div class="msg err">Pick both dates.</div>`;return}
+    if(a>z){b.innerHTML=`<div class="msg err">"From" date is after the "To" date.</div>`;return}
+    if((new Date(z)-new Date(a))/864e5>366){b.innerHTML=`<div class="msg err">Please choose a range of one year or less.</div>`;return}
+    ls.set("nut_rp",k); ls.set("nut_rf",a); ls.set("nut_rt",z);
+    const rt=a===z?dmy(a):`${dmy(a)} to ${dmy(z)}`;
     if(k==="daily"){
-      const [ents,dl]=await Promise.all([DB.getEntries(v,v),DB.getDaily(v,v)]),dm=dailyMapOf(dl),sm=summarize(ents,dm,v);
-      const rows=TRADES.map(t=>{const a=ents.find(e=>e.trade===t.id&&e.shift==="1"),c=ents.find(e=>e.trade===t.id&&e.shift==="2");
-        const n1=a?a.count:"–",n2=c?c.count:"–",tot=(a?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*S.itemPerHead),whoTxt(a),whoTxt(c)]});
-      rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"",""]});
-      b.innerHTML=`<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2><p class="muted">"Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>${tbl("daily",["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by"],rows,{num:[1,2,3,4,5]})}</div>`;
+      const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
+      const days=[...new Set(ents.map(e=>e.date))].sort();
+      if(!days.length){b.innerHTML=`<div class="card"><h2>Daily report – ${rt}</h2><p class="muted">No entries in this period.</p></div>`;return}
+      const block=v=>{
+        const es=ents.filter(e=>e.date===v), sm=summarize(es,dm,v);
+        const rows=TRADES.map(t=>{const x=es.find(e=>e.trade===t.id&&e.shift==="1"),c=es.find(e=>e.trade===t.id&&e.shift==="2");
+          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*S.itemPerHead),whoTxt(x),whoTxt(c)]});
+        rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"",""]});
+        return `<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by"],rows,{num:[1,2,3,4,5]})}</div>`};
+      b.innerHTML=`<p class="muted">${days.length} day(s) with entries in ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
     }else{
-      const a=v+"-01",z=monthEnd(v);
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
       const days=[...new Set(ents.map(e=>e.date))].sort();
       if(k==="monthly"){
@@ -700,11 +718,11 @@ async function vReports(){
         const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;ti+=s.itemQty;return [dmy(d),s[1].n,s[2].n,s.n,fmt(s.milk),s.item,fmt(s.itemQty)]});
         const byItem={};days.forEach(d=>{const s=summarize(ents,dm,d);byItem[s.item]=(byItem[s.item]||0)+s.itemQty});
         rows.push({_tot:1,c:["TOTAL ("+days.length+" days)","","",tn,fmt(tm),Object.entries(byItem).map(([i,q])=>`${i} ${fmt(q)}`).join(", "),fmt(ti)]});
-        b.innerHTML=`<div class="card"><h2>Monthly summary – ${v}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)","Item","Item qty"],rows,{num:[1,2,3,4,6]})}</div>`;
+        b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)","Item","Item qty"],rows,{num:[1,2,3,4,6]})}</div>`;
       }else if(k==="trade"){
         const rows=TRADES.map(t=>{const es=ents.filter(e=>e.trade===t.id);const tot=es.reduce((x,e)=>x+e.count,0);
           const dd=new Set(es.map(e=>e.date)).size;return [t.name,dd,tot,dd?fmt(tot/es.length):"–",es.length?Math.max(...es.map(e=>e.count)):"–",fmt(tot*S.milkPerHead)]});
-        b.innerHTML=`<div class="card"><h2>Trade-wise – ${v}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)"],rows,{num:[1,2,3,4,5]})}</div>`;
+        b.innerHTML=`<div class="card"><h2>Trade-wise – ${rt}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)"],rows,{num:[1,2,3,4,5]})}</div>`;
       }else if(k==="missing"){
         const rows=[];
         for(const d of days)for(const sh of ["1","2"])for(const t of TRADES){
@@ -712,19 +730,20 @@ async function vReports(){
           if(!e)rows.push([dmy(d),sh,t.name,{html:`<span class="pill pend">missing</span>`},""]);
           else if(e.late)rows.push([dmy(d),sh,t.name,{html:`<span class="pill late">late</span>`},e.editedByEmail||e.byEmail||e.by||""]);
         }
-        b.innerHTML=`<div class="card"><h2>Missing & late submissions – ${v}</h2><p class="muted">Only days on which at least one entry exists are checked (so holidays are not flagged). Shift 2 missing on a day with no 2nd-shift entries at all usually means no 2nd shift ran.</p>${tbl("missing",["Date","Shift","Trade","Status","By"],rows)}</div>`;
+        b.innerHTML=`<div class="card"><h2>Missing & late submissions – ${rt}</h2><p class="muted">Only days on which at least one entry exists are checked (so holidays are not flagged). Shift 2 missing on a day with no 2nd-shift entries at all usually means no 2nd shift ran.</p>${tbl("missing",["Date","Shift","Trade","Status","By"],rows)}</div>`;
       }else if(k==="audit"){
         const al=(await DB.getAudit(a,z)).sort((x,y)=>(y.at||"").localeCompare(x.at||""));
         const rows=al.map(x=>[dmy(x.day)+" "+new Date(x.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),x.by,x.type,x.detail,x.late?"late":""]);
-        b.innerHTML=`<div class="card"><h2>Audit log – ${v}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows)}</div>`;
+        b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows)}</div>`;
       }else{
         const logs=(await DB.getLogs(a,z)).sort((x,y)=>(x.at||"").localeCompare(y.at||""));
         const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),(l.notTicked||[]).map(trName).join(", ")||"–",l.reason||"",l.outOfTurn?"yes":""]);
-        b.innerHTML=`<div class="card"><h2>Distribution history – ${v}</h2>${tbl("distlog",["Date","Batch","Trade","Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
+        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade","Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
       }
     }
   }
-  $("#rType").onchange=()=>{setInput();run()}; $("#rIn").onchange=run; setInput(); run();
+  $("#rType").onchange=run; $("#rFrom").onchange=run; $("#rTo").onchange=run;
+  document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>preset(b.dataset.pre)); run();
 }
 
 /* ---- Settings ---- */
