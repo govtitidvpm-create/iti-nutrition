@@ -189,6 +189,9 @@ async function initDB(){
       async saveQueue(q){const d=get();d.queue=q;put(d)},
       async putLog(l){const d=get();d.logs=d.logs||{};if(d.logs[l.id])throw new Error("already completed");d.logs[l.id]=l;put(d)},
       async getLogs(a,b){return Object.values(get().logs||{}).filter(l=>l.date>=a&&l.date<=b)},
+      async getPeriods(a,b){return Object.values(get().periods||{}).filter(p=>p.to>=a&&p.from<=b)},
+      async putPeriod(p){const d=get();d.periods=d.periods||{};d.periods[p.id]=p;put(d)},
+      async delPeriod(id){const d=get();if(d.periods)delete d.periods[id];put(d)},
       async isStaff(){return true},async listStaff(){return []},async addStaff(){},async removeStaff(){},
       async addAudit(a){const d=get();d.audit=d.audit||{};d.audit[a.id]=a;put(d)},
       async getAudit(a,b){return Object.values(get().audit||{}).filter(x=>x.day>=a&&x.day<=b)}
@@ -212,6 +215,9 @@ async function initDB(){
     async saveQueue(q){await F.setDoc(F.doc(fs,"dist","queue"),q)},
     async putLog(l){await F.setDoc(F.doc(fs,"distlog",l.id),l)},
     async getLogs(a,b){const q=F.query(F.collection(fs,"distlog"),F.where("date",">=",a),F.where("date","<=",b));return (await F.getDocs(q)).docs.map(d=>d.data())},
+    async getPeriods(a,b){const q=F.query(F.collection(fs,"periods"),F.where("to",">=",a));return (await F.getDocs(q)).docs.map(d=>d.data()).filter(p=>p.from<=b)},
+    async putPeriod(p){await F.setDoc(F.doc(fs,"periods",p.id),p)},
+    async delPeriod(id){await F.deleteDoc(F.doc(fs,"periods",id))},
     async isStaff(email){try{return (await F.getDoc(F.doc(fs,"staff",email))).exists()}catch(e){return false}},
     async listStaff(){return (await F.getDocs(F.query(F.collection(fs,"staff")))).docs.map(d=>d.data())},
     async addStaff(p){await F.setDoc(F.doc(fs,"staff",p.email),p)},
@@ -345,7 +351,8 @@ async function audit(type,detail,extra={}){
   try{await DB.addAudit({id:`${Date.now()}_${Math.random().toString(36).slice(2,7)}`,at:new Date().toISOString(),day:today(),by:user?.email||"demo-user",type,detail,...extra})}
   catch(e){console.error("audit failed",e)}
 }
-const whoTxt=e=>e?`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`:"";
+const KIND={ojt:"OJT",holiday:"On Holiday"};
+const whoTxt=e=>e?(e.auto?`auto – ${e.kind==="ojt"?"OJT":"Holiday"} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
 
 /* ---- duty prompt (popup with OK) ---- */
 const promptedKeys=new Set();
@@ -378,9 +385,15 @@ async function vEntry(){
     <div class="seg" id="eShift"><button data-s="1">1st Shift</button><button data-s="2">2nd Shift</button></div>
     <label>Trade / batch</label>
     <select id="eTrade">${TRADES.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>
-    <label>Number of trainees PRESENT today</label>
-    <input id="eCount" class="big" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
-    <label>Remarks (optional – e.g. OJT, holiday)</label><input id="eRem">
+    <div id="eCountWrap"><label>Number of trainees PRESENT today</label>
+    <input id="eCount" class="big" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></div>
+    <label>Remarks</label>
+    <div class="seg" id="eKind"><button data-k="">None / type below</button><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button></div>
+    <div id="ePer" class="msg info" style="display:none;margin-top:8px"><b id="ePerT"></b>
+      <div class="row"><div><label>From</label><input type="date" id="ePF"></div><div><label>To</label><input type="date" id="ePT"></div></div>
+      <p class="muted" style="margin:6px 0 0">This trade's shift will show automatically as <span id="ePerK"></span> on every day in this range – no daily entry needed (0 trainees, no milk/items).</p></div>
+    <input id="eRem" placeholder="Extra remark (optional)" style="margin-top:8px">
+    <div id="ePList"></div>
     <label>Your name</label><input id="eName" value="${esc(last.name||user?.displayName||user?.email||"")}">
     <div id="eDuty"></div>
     <div id="eNote"></div>
@@ -389,41 +402,78 @@ async function vEntry(){
   </div>
   <div class="card"><h2 id="eStTitle"></h2><div id="eSt"></div></div>
   <div class="card"><h2>🚚 Upcoming distribution</h2>${upHtml()}</div>`;
-  let shift=last.shift;
+  let shift=last.shift, kind="";
+  const setKind=k=>{kind=k;document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+    $("#ePer").style.display=k?"":"none"; $("#eCountWrap").style.display=k?"none":"";
+    if(k){$("#ePerT").textContent=KIND[k]+" – choose the dates"; $("#ePerK").textContent=KIND[k]; $("#ePF").value=$("#ePT").value=cur()}
+    $("#eMsg").innerHTML=""};
   $("#eTrade").value=TRADES.find(t=>t.id===last.trade)?last.trade:TRADES[0]?.id;
   const setShift=()=>{document.querySelectorAll("#eShift button").forEach(b=>b.classList.toggle("on",b.dataset.s===shift))};
   const cur=()=>admin?$("#eDate").value:today();
   const locked=()=>{ if(admin)return false; return nowHM()>cutoff(S,shift) };
   async function refresh(){
     setShift();
-    const d=cur(), ents=await DB.getEntries(d,d), mine=ents.find(e=>e.id===eid(d,shift,$("#eTrade").value));
+    const d=cur(), ents=await DB.getEntries(d,d), tr0=$("#eTrade").value, mine=ents.find(e=>e.id===eid(d,shift,tr0)&&!e.auto), auto=ents.find(e=>e.id===eid(d,shift,tr0)&&e.auto);
     $("#eCount").value=mine?mine.count:""; $("#eRem").value=mine?.remarks||"";
-    $("#eNote").innerHTML=locked()?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
-      :`<div class="msg info">Entry for shift ${shift} closes at ${cutoff(S,shift)}.${mine?` Already submitted: <b>${mine.count}</b> by <b>${esc(mine.editedByEmail||mine.byEmail||mine.by||"?")}</b> at ${new Date(mine.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Submitting again will <b>replace</b> it.`:""}</div>`;
+    if(!$("#ePF").value||kind==="")$("#ePF").value=$("#ePT").value=d;
+    try{const ps=(await DB.getPeriods(d,"2100-01-01")).filter(p=>p.trade===tr0&&p.shift===shift).sort((a,b)=>a.from.localeCompare(b.from));
+      $("#ePList").innerHTML=ps.length?`<div class="msg info" style="margin-top:8px"><b>Current OJT / holiday periods – ${esc(trName(tr0))}, shift ${shift}</b>${ps.map(p=>`<div style="margin-top:6px">${esc(KIND[p.kind])}: <b>${dmy(p.from)} → ${dmy(p.to)}</b>${p.note?" – "+esc(p.note):""} <span class="muted">(by ${esc(p.byEmail||p.by||"?")})</span> <button class="sec sm" data-dp="${esc(p.id)}">Delete</button></div>`).join("")}</div>`:"";
+      document.querySelectorAll("[data-dp]").forEach(b=>b.onclick=async()=>{
+        if(!b.dataset.sure){b.dataset.sure=1;b.textContent="Tap again to delete";setTimeout(()=>{b.dataset.sure="";b.textContent="Delete"},4000);return}
+        const p=ps.find(x=>x.id===b.dataset.dp); await DB.delPeriod(p.id);
+        await audit("period",`${KIND[p.kind]} period removed for ${trName(p.trade)} shift ${p.shift}: ${dmy(p.from)} to ${dmy(p.to)}`,{trade:p.trade,shift:p.shift,from:p.from,to:p.to,kind:p.kind,removed:true});
+        refresh()});
+    }catch(e){$("#ePList").innerHTML=""}
+    $("#eNote").innerHTML=(auto&&!mine?`<div class="msg info">📅 This batch is on <b>${esc(auto.remarks)}</b> until <b>${dmy(auto.periodTo)}</b> – no daily entry needed. Enter a count below only if the batch is back earlier.</div>`:"")+(locked()?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
+      :`<div class="msg info">Entry for shift ${shift} closes at ${cutoff(S,shift)}.${mine?` Already submitted: <b>${mine.count}</b> by <b>${esc(mine.editedByEmail||mine.byEmail||mine.by||"?")}</b> at ${new Date(mine.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Submitting again will <b>replace</b> it.`:""}</div>`);
     $("#eSave").disabled=locked();
-    {const ok=!!mine, cls=ok?"green":"red", who=mine?(mine.editedByEmail||mine.byEmail||mine.by||""):"";
+    {const ok=!!mine||!!auto, cls=ok?"green":"red", who=mine?(mine.editedByEmail||mine.byEmail||mine.by||""):"";
      document.body.classList.remove("st-red","st-green"); document.body.classList.add("st-"+cls);
      $("#eCard").className="card ent "+cls;
      $("#eState").className="estate "+cls;
-     $("#eState").innerHTML=ok?`<span style="font-size:26px">✅</span><span>ATTENDANCE MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · ${mine.count} trainees${who?" · by "+esc(who):""}</small></span>`
+     $("#eState").innerHTML=(auto&&!mine)?`<span style="font-size:26px">📅</span><span>${esc(auto.remarks.toUpperCase())} – NO ENTRY NEEDED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · until ${dmy(auto.periodTo)}</small></span>`:ok?`<span style="font-size:26px">✅</span><span>ATTENDANCE MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · ${mine.count} trainees${who?" · by "+esc(who):""}</small></span>`
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
-     $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=ok?"Update":"Submit";}
+     $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");
+     if(kind){$("#eSave").className="";$("#eSave").textContent="Save "+KIND[kind]+" period"}}
     const du=duty();
     $("#eDuty").innerHTML=qWarn()+(dutyHit(du,$("#eTrade").value)?`<div class="msg duty">🔔 <b>Today is your distribution day!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b> is on distribution duty. Please open the <b>🚚 Distribution</b> tab, hand out the items and tap Complete.</div>`:"");
     const sub=ents.filter(e=>e.shift===shift);
     $("#eStTitle").textContent=`Shift ${shift} – submitted ${sub.length} of ${TRADES.length}`;
-    $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?"ok":"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+e.count:""}</span>`}).join(" ");
+    $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?KIND[e.kind]:e.count):""}</span>`}).join(" ");
   }
   const remember=()=>ls.set("nut_last",{shift,trade:$("#eTrade").value,name:$("#eName").value.trim()});
-  document.querySelectorAll("#eShift button").forEach(b=>b.onclick=()=>{shift=b.dataset.s;remember();refresh()});
-  $("#eTrade").onchange=()=>{remember();refresh();dutyPrompt(true)}; $("#eName").oninput=remember; if(admin)$("#eDate").onchange=refresh;
+  document.querySelectorAll("#eShift button").forEach(b=>b.onclick=()=>{shift=b.dataset.s;setKind("");remember();refresh()});
+  document.querySelectorAll("#eKind button").forEach(b=>b.onclick=()=>{setKind(b.dataset.k);refresh()});
+  $("#eTrade").onchange=()=>{setKind("");remember();refresh();dutyPrompt(true)}; $("#eName").oninput=remember; if(admin)$("#eDate").onchange=()=>{setKind("");refresh()};
   $("#eSave").onclick=async()=>{
+    if(kind){
+      const f=$("#ePF").value, t=$("#ePT").value, trade=$("#eTrade").value, name=$("#eName").value.trim(), note=$("#eRem").value.trim(), E=m=>($("#eMsg").innerHTML=`<div class="msg err">${m}</div>`);
+      if(!name)return E("Enter your name.");
+      if(!f||!t)return E("Choose both From and To dates.");
+      if(f>t)return E("The To date is before the From date.");
+      if(!admin&&f<today())return E("The start date cannot be in the past. Please contact the office.");
+      if((new Date(t)-new Date(f))/864e5>180)return E("A period can be at most 180 days.");
+      const me=user?.email||("demo:"+name);
+      try{
+        const clash=(await DB.getPeriods(f,t)).filter(p=>p.trade===trade&&p.shift===shift);
+        if(clash.length)return E(`${esc(trName(trade))} shift ${shift} already has ${esc(KIND[clash[0].kind])} from ${dmy(clash[0].from)} to ${dmy(clash[0].to)}. Delete that period first (list below), then add the new one.`);
+        $("#eSave").disabled=true;
+        const p={id:"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),trade,shift,kind,from:f,to:t,note,by:name,byEmail:me,at:new Date().toISOString()};
+        await DB.putPeriod(p);
+        await audit("period",`${KIND[kind]} set for ${trName(trade)} shift ${shift}: ${dmy(f)} to ${dmy(t)}${note?" ("+note+")":""}`,{trade,shift,from:f,to:t,kind});
+        remember(); const k0=kind; setKind(""); $("#eRem").value="";
+        await refresh();
+        $("#eMsg").innerHTML=`<div class="msg ok">✔ ${esc(KIND[k0])} saved for ${esc(trName(trade))} – shift ${shift}: ${dmy(f)} to ${dmy(t)}. It will show automatically in the reports.</div>`;
+      }catch(err){E("Could not save: "+esc(err.message))}
+      finally{$("#eSave").disabled=locked()}
+      return;
+    }
     const c=$("#eCount").value.trim(); if(c===""||!/^\d+$/.test(c)){$("#eMsg").innerHTML=`<div class="msg err">Enter the count as a whole number (0 or more).</div>`;return}
     if(+c>200){$("#eMsg").innerHTML=`<div class="msg err">${+c} trainees looks too high – please check the number.</div>`;return}
     const d=cur(), trade=$("#eTrade").value, name=$("#eName").value.trim();
     if(!name){$("#eMsg").innerHTML=`<div class="msg err">Enter your name.</div>`;return}
     const me=user?.email||("demo:"+name);
-    const prev=(await DB.getEntries(d,d)).find(e=>e.id===eid(d,shift,trade));
+    const prev=(await DB.getEntries(d,d)).find(e=>e.id===eid(d,shift,trade)&&!e.auto);
     const prevWho=prev?(prev.editedByEmail||prev.byEmail||prev.by||""):"";
     if(prev&&prevWho&&prevWho.toLowerCase()!==me.toLowerCase()&&+prev.count!==+c&&$("#eSave").dataset.ow!==prev.id){
       $("#eSave").dataset.ow=prev.id;
@@ -453,7 +503,7 @@ async function vBulk(msgHtml=""){
   const date=bulkDate, shift=bulkShift;
   const [allEnts,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
   const ents=allEnts.filter(e=>e.shift===shift), mn=menuFor(date,dl[0]?.item), item=mn.item;
-  const by=Object.fromEntries(ents.map(e=>[e.trade,e]));
+  const by=Object.fromEntries(ents.filter(e=>!e.auto).map(e=>[e.trade,e])), autoBy=Object.fromEntries(ents.filter(e=>e.auto).map(e=>[e.trade,e]));
   const whoOf=e=>e?(e.editedByEmail||e.byEmail||e.by||"?"):"";
   const name0=ls.get("nut_last",{}).name||user?.displayName||user?.email||"";
   const rows=TRADES.map(t=>{const e=by[t.id];return `<tr data-row="${esc(t.id)}"><td>${esc(t.name)}<div class="muted" style="font-size:11px">${esc(t.id)}</div></td>
@@ -478,6 +528,7 @@ async function vBulk(msgHtml=""){
       const v=val(i), old=i.dataset.old, e=by[i.dataset.t], tr=i.closest("tr"), st=tr.querySelector(".bst");
       let cls="",html="";
       if(bad(v)){cls="#c0392b";html=`<span class="pill pend">invalid (0–200, whole number)</span>`}
+      else if(v===""&&old===""&&autoBy[i.dataset.t]){cls="#1a9d63";html=`<span class="pill late">${esc(autoBy[i.dataset.t].remarks)}</span> <span class="muted">till ${dmy(autoBy[i.dataset.t].periodTo)}</span>`}
       else if(v===""&&old===""){cls="#c0392b";miss++;html=`<span class="pill pend">not entered</span>`}
       else if(v===""){cls="#1a9d63";html=`<span class="pill ok">saved ${old}</span> <span class="muted">${esc(whoOf(e))}</span>`}
       else if(old===""){cls="#e08a00";html=`<span class="pill late">new</span>`}
@@ -498,7 +549,7 @@ async function vBulk(msgHtml=""){
   $("#bPrev").onclick=async()=>{
     for(let k=1;k<=10;k++){
       const d=new Date(date+"T00:00:00");d.setDate(d.getDate()-k);const ds=ymd(d);
-      const es=(await DB.getEntries(ds,ds)).filter(e=>e.shift===shift);
+      const es=(await DB.getEntries(ds,ds)).filter(e=>e.shift===shift&&!e.auto);
       if(es.length){let n=0;inputs().forEach(i=>{const e=es.find(x=>x.trade===i.dataset.t);if(e&&val(i)===""&&i.dataset.old===""){i.value=e.count;n++}});
         paint();$("#bMsg").innerHTML=`<div class="msg info">Copied ${n} counts from ${dmy(ds)} (shift ${shift}). Check them, then Save all.</div>`;return}
     }
@@ -522,7 +573,7 @@ async function vBulk(msgHtml=""){
     $("#bOk").onclick=async()=>{
       $("#bOk").disabled=true;
       try{
-        const fresh=Object.fromEntries((await DB.getEntries(date,date)).filter(e=>e.shift===shift).map(e=>[e.trade,e]));
+        const fresh=Object.fromEntries((await DB.getEntries(date,date)).filter(e=>e.shift===shift&&!e.auto).map(e=>[e.trade,e]));
         const me=user?.email||("demo:"+name), now=new Date().toISOString();
         const afterCut=date<today()||(date===today()&&nowHM()>cutoff(S,shift));
         const jobs=plan.map(p=>async()=>{
@@ -638,7 +689,7 @@ async function vDist(){
 async function vStatus(){
   const d=today(), ents=await DB.getEntries(d,d);
   const rows=TRADES.map(t=>{const a=ents.find(e=>e.trade===t.id&&e.shift==="1"),b=ents.find(e=>e.trade===t.id&&e.shift==="2");
-    const p=e=>e?{html:`<span class="pill ok">${e.count}</span>`}:{html:`<span class="pill pend">pending</span>`};return [t.name,p(a),p(b)]});
+    const p=e=>e?{html:`<span class="pill ${e.auto?"late":"ok"}">${e.auto?esc(KIND[e.kind]):e.count}</span>`}:{html:`<span class="pill pend">pending</span>`};return [t.name,p(a),p(b)]});
   view().innerHTML=`<div class="card"><h2>Today – ${dmy(d)}</h2>${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
 }
 
@@ -718,18 +769,18 @@ async function vReports(){
     const rt=a===z?dmy(a):`${dmy(a)} to ${dmy(z)}`;
     if(k==="daily"){
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
-      const days=[...new Set(ents.map(e=>e.date))].sort();
+      const days=[...new Set(ents.filter(e=>!e.auto).map(e=>e.date))].sort();
       if(!days.length){b.innerHTML=`<div class="card"><h2>Daily report – ${rt}</h2><p class="muted">No entries in this period.</p></div>`;return}
       const block=v=>{
         const es=ents.filter(e=>e.date===v), sm=summarize(es,dm,v);
         const rows=TRADES.map(t=>{const x=es.find(e=>e.trade===t.id&&e.shift==="1"),c=es.find(e=>e.trade===t.id&&e.shift==="2");
-          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*sm.per),whoTxt(x),whoTxt(c)]});
-        rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"",""]});
-        return `<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by"],rows,{num:[1,2,3,4,5]})}</div>`};
+          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*sm.per),whoTxt(x),whoTxt(c),[x?.remarks&&"S1: "+x.remarks,c?.remarks&&"S2: "+c.remarks].filter(Boolean).join("; ")]});
+        rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"","",""]});
+        return `<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5]})}</div>`};
       b.innerHTML=`<p class="muted">Report for ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
     }else{
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
-      const days=[...new Set(ents.map(e=>e.date))].sort();
+      const days=[...new Set(ents.filter(e=>!e.auto).map(e=>e.date))].sort();
       if(k==="monthly"){
         let tn=0,tm=0,ti=0;
         const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;ti+=s.itemQty;return [dmy(d),s[1].n,s[2].n,s.n,fmt(s.milk),s.item,fmt(s.itemQty)]});
@@ -737,9 +788,9 @@ async function vReports(){
         rows.push({_tot:1,c:["TOTAL ("+days.length+" days)","","",tn,fmt(tm),Object.entries(byItem).map(([i,q])=>`${i} ${fmt(q)}`).join(", "),fmt(ti)]});
         b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)","Item","Item qty"],rows,{num:[1,2,3,4,6]})}</div>`;
       }else if(k==="trade"){
-        const rows=TRADES.map(t=>{const es=ents.filter(e=>e.trade===t.id);const tot=es.reduce((x,e)=>x+e.count,0);
-          const dd=new Set(es.map(e=>e.date)).size;return [t.name,dd,tot,dd?fmt(tot/es.length):"–",es.length?Math.max(...es.map(e=>e.count)):"–",fmt(tot*S.milkPerHead)]});
-        b.innerHTML=`<div class="card"><h2>Trade-wise – ${rt}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)"],rows,{num:[1,2,3,4,5]})}</div>`;
+        const rows=TRADES.map(t=>{const es=ents.filter(e=>e.trade===t.id&&!e.auto), offd=new Set(ents.filter(e=>e.trade===t.id&&e.auto).map(e=>e.date)).size;const tot=es.reduce((x,e)=>x+e.count,0);
+          const dd=new Set(es.map(e=>e.date)).size;return [t.name,dd,tot,dd?fmt(tot/es.length):"–",es.length?Math.max(...es.map(e=>e.count)):"–",fmt(tot*S.milkPerHead),offd||""]});
+        b.innerHTML=`<div class="card"><h2>Trade-wise – ${rt}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)","OJT / holiday days"],rows,{num:[1,2,3,4,5,6]})}</div>`;
       }else if(k==="missing"){
         const rows=[];
         for(const d of days)for(const sh of ["1","2"])for(const t of TRADES){
@@ -832,7 +883,21 @@ async function start(){
 (async function boot(){
   await initDB();
   // legacy short codes (MACH, DCIV, DMEC) are converted to MC, DCIVIL, D-MECH
-  {const _ge=DB.getEntries.bind(DB);DB.getEntries=async(a,b)=>(await _ge(a,b)).map(e=>LEGACY[e.trade]?{...e,trade:LEGACY[e.trade]}:e);
+  {const _ge=DB.getEntries.bind(DB);DB.getEntries=async(a,b)=>{
+    const real=(await _ge(a,b)).map(e=>LEGACY[e.trade]?{...e,trade:LEGACY[e.trade]}:e);
+    let per=[]; try{per=await DB.getPeriods(a,b)}catch(e){}      // periods not available (e.g. rules not updated yet) → ignore
+    if(!per.length)return real;
+    // OJT / holiday periods appear as automatic 0-count entries (only on days that have real entries, and today)
+    const ids=new Set(real.map(e=>e.id)), live=new Set(real.map(e=>e.date)), out=[...real], t0=today();
+    for(const p of per){
+      const lo=p.from>a?p.from:a, hi=p.to<b?p.to:b; if(lo>hi)continue;
+      for(const d of eachDay(lo,hi)){
+        const id=eid(d,p.shift,p.trade); if(ids.has(id)||!(live.has(d)||d===t0))continue; ids.add(id);
+        out.push({id,date:d,shift:p.shift,trade:p.trade,count:0,remarks:KIND[p.kind]+(p.note?" – "+p.note:""),auto:true,kind:p.kind,periodId:p.id,periodTo:p.to,by:p.by||"",byEmail:p.byEmail||"",at:p.at,late:false});
+      }
+    }
+    return out;
+  };
    for(const k of ["nut_last","nut_dtrade"]){const v=ls.get(k,null);if(v&&LEGACY[v.trade])ls.set(k,{...v,trade:LEGACY[v.trade]});else if(typeof v==="string"&&LEGACY[v])ls.set(k,LEGACY[v])}}
   $("#modeTag").textContent=DEMO?"· DEMO MODE":"";
   if(DEMO){ await start(); return; }
