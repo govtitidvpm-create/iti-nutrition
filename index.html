@@ -387,12 +387,14 @@ async function vEntry(){
     <select id="eTrade">${TRADES.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>
     <div id="eCountWrap"><label>Number of trainees PRESENT today</label>
     <input id="eCount" class="big" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></div>
-    <label>Remarks</label>
-    <div class="seg" id="eKind"><button data-k="">None / type below</button><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button></div>
+    <label id="eRemT" style="cursor:pointer;display:inline-flex;align-items:center;gap:8px;user-select:none">Remarks <span id="eRemP" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1">+</span></label>
+    <div id="eRemBox" style="display:none">
+    <div class="seg" id="eKind"><button data-k="">Remarks</button><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button></div>
     <div id="ePer" class="msg info" style="display:none;margin-top:8px"><b id="ePerT"></b>
       <div class="row"><div><label>From</label><input type="date" id="ePF"></div><div><label>To</label><input type="date" id="ePT"></div></div>
       <p class="muted" style="margin:6px 0 0">This trade's shift will show automatically as <span id="ePerK"></span> on every day in this range – no daily entry needed (0 trainees, no milk/items).</p></div>
-    <input id="eRem" placeholder="Extra remark (optional)" style="margin-top:8px">
+    <input id="eRem" placeholder="Type a remark (optional)" style="margin-top:8px">
+    </div>
     <div id="ePList"></div>
     <label>Your name</label><input id="eName" value="${esc(last.name||user?.displayName||user?.email||"")}">
     <div id="eDuty"></div>
@@ -403,7 +405,9 @@ async function vEntry(){
   <div class="card"><h2 id="eStTitle"></h2><div id="eSt"></div></div>
   <div class="card"><h2>🚚 Upcoming distribution</h2>${upHtml()}</div>`;
   let shift=last.shift, kind="";
-  const setKind=k=>{kind=k;document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+  const setOpen=o=>{$("#eRemBox").style.display=o?"":"none";$("#eRemP").textContent=o?"−":"+";if(!o&&kind)setKind("")};
+  $("#eRemT").onclick=()=>{const o=$("#eRemBox").style.display==="none";setOpen(o);if(!o)refresh()};
+  const setKind=k=>{kind=k;if(k)$("#eRemBox").style.display="",$("#eRemP").textContent="−";document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
     $("#ePer").style.display=k?"":"none"; $("#eCountWrap").style.display=k?"none":"";
     if(k){$("#ePerT").textContent=KIND[k]+" – choose the dates"; $("#ePerK").textContent=KIND[k]; $("#ePF").value=$("#ePT").value=cur()}
     $("#eMsg").innerHTML=""};
@@ -414,7 +418,7 @@ async function vEntry(){
   async function refresh(){
     setShift();
     const d=cur(), ents=await DB.getEntries(d,d), tr0=$("#eTrade").value, mine=ents.find(e=>e.id===eid(d,shift,tr0)&&!e.auto), auto=ents.find(e=>e.id===eid(d,shift,tr0)&&e.auto);
-    $("#eCount").value=mine?mine.count:""; $("#eRem").value=mine?.remarks||"";
+    $("#eCount").value=mine?mine.count:""; $("#eRem").value=mine?.remarks||""; if(mine?.remarks)setOpen(true);
     if(!$("#ePF").value||kind==="")$("#ePF").value=$("#ePT").value=d;
     try{const ps=(await DB.getPeriods(d,"2100-01-01")).filter(p=>p.trade===tr0&&p.shift===shift).sort((a,b)=>a.from.localeCompare(b.from));
       $("#ePList").innerHTML=ps.length?`<div class="msg info" style="margin-top:8px"><b>Current OJT / holiday periods – ${esc(trName(tr0))}, shift ${shift}</b>${ps.map(p=>`<div style="margin-top:6px">${esc(KIND[p.kind])}: <b>${dmy(p.from)} → ${dmy(p.to)}</b>${p.note?" – "+esc(p.note):""} <span class="muted">(by ${esc(p.byEmail||p.by||"?")})</span> <button class="sec sm" data-dp="${esc(p.id)}">Delete</button></div>`).join("")}</div>`:"";
@@ -461,7 +465,7 @@ async function vEntry(){
         const p={id:"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),trade,shift,kind,from:f,to:t,note,by:name,byEmail:me,at:new Date().toISOString()};
         await DB.putPeriod(p);
         await audit("period",`${KIND[kind]} set for ${trName(trade)} shift ${shift}: ${dmy(f)} to ${dmy(t)}${note?" ("+note+")":""}`,{trade,shift,from:f,to:t,kind});
-        remember(); const k0=kind; setKind(""); $("#eRem").value="";
+        remember(); const k0=kind; setKind(""); $("#eRem").value=""; setOpen(false);
         await refresh();
         $("#eMsg").innerHTML=`<div class="msg ok">✔ ${esc(KIND[k0])} saved for ${esc(trName(trade))} – shift ${shift}: ${dmy(f)} to ${dmy(t)}. It will show automatically in the reports.</div>`;
       }catch(err){E("Could not save: "+esc(err.message))}
