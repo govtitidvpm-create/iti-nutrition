@@ -696,7 +696,7 @@ async function vReports(){
   }
   async function run(){
     const k=$("#rType").value; const b=$("#rBody"); let a,z;
-    const mode=k==="daily"?"day":k==="monthly"?"range":"month";
+    const mode=k==="daily"?"day":"range";
     $("#wDate").style.display=mode==="day"?"":"none"; $("#wMonth").style.display=mode==="month"?"":"none";
     $("#wFrom").style.display=$("#wTo").style.display=$("#wPre").style.display=mode==="range"?"":"none";
     if(mode==="day"){a=z=$("#rDate").value; ls.set("nut_rd",a)}
