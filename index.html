@@ -671,8 +671,6 @@ async function vBulk(msgHtml=""){
     <div class="row"><div><label>Date</label><input type="date" id="bDate" value="${date}" max="${today()}"></div>
     <div><label>Shift</label><div class="seg" id="bShift"><button data-s="1" class="${shift==="1"?"on":""}">1st Shift</button><button data-s="2" class="${shift==="2"?"on":""}">2nd Shift</button></div></div>
     <div><label>Your name</label><input id="bName" value="${esc(name0)}"></div></div>
-    <p class="noprint"><button class="sec sm" id="bPrev">⤺ Copy previous working day's counts into empty rows</button>
-      <button class="sec sm" id="bZero">Set empty rows to 0</button> <button class="sec sm" id="bReset">Undo unsaved changes</button></p>
     <div class="kpi" id="bKpi"></div>
     <div class="scroll"><table><thead><tr><th>Trade</th><th>Present</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div id="bConfirm"></div><div id="bMsg">${msgHtml}</div>
@@ -701,17 +699,6 @@ async function vBulk(msgHtml=""){
     i.onfocus=()=>i.select()});
   $("#bDate").onchange=()=>{bulkDate=$("#bDate").value||today();vBulk()};
   document.querySelectorAll("#bShift button").forEach(b=>b.onclick=()=>{bulkShift=b.dataset.s;vBulk()});
-  $("#bReset").onclick=()=>vBulk();
-  $("#bZero").onclick=()=>{inputs().forEach(i=>{if(val(i)===""&&i.dataset.old==="")i.value="0"});paint()};
-  $("#bPrev").onclick=async()=>{
-    for(let k=1;k<=10;k++){
-      const d=new Date(date+"T00:00:00");d.setDate(d.getDate()-k);const ds=ymd(d);
-      const es=(await DB.getEntries(ds,ds)).filter(e=>e.shift===shift&&!e.auto);
-      if(es.length){let n=0;inputs().forEach(i=>{const e=es.find(x=>x.trade===i.dataset.t);if(e&&val(i)===""&&i.dataset.old===""){i.value=e.count;n++}});
-        paint();$("#bMsg").innerHTML=`<div class="msg info">Copied ${n} counts from ${dmy(ds)} (shift ${shift}). Check them, then Save all.</div>`;return}
-    }
-    $("#bMsg").innerHTML=`<div class="msg err">No earlier entries found for shift ${shift} in the last 10 days.</div>`;
-  };
   $("#bSave").onclick=()=>{
     $("#bMsg").innerHTML="";
     const plan=[],invalid=[];
@@ -1052,7 +1039,7 @@ const GUIDE_ADMIN=[
  ["👥 Access levels",`<ul><li><b>Instructor</b> – ഏത് Gmail-ലും sign in ചെയ്യാം. Entry (cut-off വരെ), Status, Distribution മാത്രം.</li>
    <li><b>Approved staff / Office</b> – എല്ലാ tab-ഉം, സമയപരിധിയില്ല. ആളെ ചേർക്കാൻ <b>Settings → Approved staff</b>-ൽ Gmail നൽകി Add.</li></ul>`,1],
  ["📝 Bulk Entry",`<ol><li>തീയതി, Shift തിരഞ്ഞെടുക്കുക. എല്ലാ trade-ന്റെയും എണ്ണം ഒരേ table-ൽ നൽകാം (Enter = അടുത്ത വരി).</li>
-   <li><b>Copy previous working day</b>, <b>Set empty rows to 0</b> ഉപയോഗിക്കാം. <b>Save all</b> → സംഗ്രഹം നോക്കി <b>Confirm &amp; save</b>.</li></ol>`],
+   <li><b>Save all</b> → സംഗ്രഹം നോക്കി <b>Confirm &amp; save</b>.</li></ol>`],
  ["📋 Dashboard & Supplier",`<ol><li>ഓരോ shift-ലും entry ചെയ്യാത്ത trade-കളുടെ list (<b>Not entered yet</b>) കാണാം.</li>
    <li><b>⚠ Distribution remarks to check</b>: distributor വ്യത്യാസം രേഖപ്പെടുത്തിയാൽ ഇവിടെ കാണിക്കും. എണ്ണം തനിയെ മാറില്ല – <b>Edit count</b> വഴി ശരിയാക്കി <b>Mark as checked</b> അമർത്തുക.</li>
    <li><b>Send to supplier</b>: ഓരോ shift-നും വെവ്വേറെ <b>📲 WhatsApp</b> – മലയാളത്തിൽ ആകെ കുട്ടികളുടെ എണ്ണം മാത്രം. <b>Print slip</b> – supplier-ന് വലിയ അക്ഷരത്തിൽ.</li>
@@ -1078,7 +1065,7 @@ async function vHelp(){
 
 /* ---- Settings ---- */
 async function vSettings(){
-  view().innerHTML=`<div class="card"><h2>Settings</h2>
+  view().innerHTML=`<div class="card"><h2>⚙ General settings <span class="muted" style="font-weight:400;font-size:13px">– times, item rotation, supplier, trades, staff names</span></h2>
    <label>Institution name</label><input id="sInst" value="${esc(S.inst)}">
    <div class="row"><div><label>Milk per trainee (litres)</label><input id="sMilk" type="number" step="0.01" value="${S.milkPerHead}"></div>
 </div>
@@ -1177,6 +1164,15 @@ async function vSettings(){
       +`<p class="muted" style="font-size:12px">Colours: <span style="background:var(--r);color:#fff;padding:0 5px;border-radius:4px">holiday</span> <span style="background:#f6d5d1;color:#8a1f14;padding:0 5px;border-radius:4px">Sat/Sun holiday</span> <span style="background:var(--g2);color:var(--g);padding:0 5px;border-radius:4px">working Sat/Sun</span></p>`;
   };
   drawH();
+  /* simplified look: holiday calendar on top and open; every other group collapsed (tap the heading to open) */
+  (()=>{const v=view(), cards=[...v.children].filter(c=>c.classList.contains("card"));
+    const cal=cards.find(c=>/Holiday calendar/.test(c.querySelector(":scope > h2")?.textContent||"")); if(cal)v.prepend(cal);
+    cards.filter(c=>c!==cal).forEach(c=>{const h=c.querySelector(":scope > h2");if(!h)return;
+      const body=document.createElement("div");body.className="tgbody setb";body.style.display="none";
+      while(h.nextSibling)body.appendChild(h.nextSibling); c.appendChild(body);
+      h.classList.add("tgh");h.style.margin="0";h.innerHTML=`<span class="tgt">${h.innerHTML}</span><span class="tgp">+</span>`;
+      h.onclick=()=>{const o=body.style.display==="none";body.style.display=o?"":"none";h.querySelector(".tgp").textContent=o?"−":"+"}});
+  })();
   if(!DEMO)DB.listPush().then(l=>{$("#pList").innerHTML=l.length?tbl("pushlist",["Gmail","Trade","Shift","Time","Last reminder sent"],l.sort((a,b)=>(a.trade+a.shift).localeCompare(b.trade+b.shift)).map(p=>[p.email,trName(p.trade),p.shift,p.time,p.lastSent||"–"])):"No phones have turned on reminders yet."}).catch(e=>{$("#pList").textContent=VAPID_KEY?"Could not load: "+e.message:"Notifications are not set up yet (VAPID key missing)."});
   $("#hSat").onchange=$("#hSun").onchange=async()=>{S.weekendOff={sat:$("#hSat").checked,sun:$("#hSun").checked};
     await saveHol(`Weekend holidays: Saturdays ${S.weekendOff.sat?"holiday":"working"}, Sundays ${S.weekendOff.sun?"holiday":"working"}`)};
