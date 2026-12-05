@@ -400,7 +400,9 @@ async function updateNotice(){
   if(HOL(today())===undefined&&dutyHit(d,mine)){n.innerHTML=`<span class="ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b> ${esc(trName(d.trade))} – batch ${esc(d.code)}. വിതരണം ചെയ്ത ശേഷം 🚚 <b>Distribution</b> tab <b>Complete distribution</b> അമർത്തുക.</span>`;n.classList.remove("hide")}
   else n.classList.add("hide");
 }
+let renderDay="";
 async function go(){
+  renderDay=today();
   setTimeout(checkReminder,300);
   document.body.classList.remove("st-red","st-green");
   await updateNotice();
@@ -418,6 +420,7 @@ async function audit(type,detail,extra={}){
 const distRem=l=>{const m=l.remarks||{};const a=Object.entries(m).filter(([,v])=>v).sort(([x],[y])=>(x==="_common"?-1:y==="_common"?1:0)).map(([k,v])=>`${k==="_common"?"General":k}: ${v}`);
   if((l.notTicked||[]).length)a.push("not ticked: "+l.notTicked.map(trName).join(", ")+(l.reason?" – "+l.reason:""));return a.join("; ")};
 const staffOf=tr=>String(S.staffNames||"").split("\n").map(l=>l.split("|")).filter(p=>p.length>1&&p[0].trim().toUpperCase()===String(tr).toUpperCase()).map(p=>p.slice(1).join("|").trim()).filter(Boolean);
+const defShift=()=>nowHM()<"09:50"?"1":"2";
 const KIND={ojt:"OJT",holiday:"On Holiday",other:"Remark"};
 const autoLbl=e=>e.kind==="other"?e.remarks:KIND[e.kind];
 const whoTxt=e=>e?(e.auto?`auto – ${KIND[e.kind]} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
@@ -447,6 +450,7 @@ let _resumeT=0;
 async function onResume(){
   if(document.visibilityState!=="visible"||!S||$("#app")?.classList.contains("hide"))return;
   if(Date.now()-_resumeT<3000)return; _resumeT=Date.now();
+  if(renderDay&&renderDay!==today()){await go();setTimeout(()=>dutyPrompt(false),400);return}   // new day: redraw (today's date, shift by time)
   try{await updateNotice()}catch(e){}
   dutyPrompt(false); checkReminder();
 }
@@ -498,7 +502,7 @@ async function vEntry(){
     <div id="ePushBox" class="tgbody" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
     <div id="ePush"></div></div></div>
   </div>`;
-  let shift=last.shift, kind="";
+  let shift=defShift(), kind="";   // before 09:50 → 1st shift, after → 2nd shift (can be changed)
   const setOpen=o=>{$("#eRemBox").style.display=o?"":"none";$("#eRemP").textContent=o?"−":"+";if(!o&&kind)setKind("")};
   $("#eRemT").onclick=()=>{const o=$("#eRemBox").style.display==="none";setOpen(o);if(!o)refresh()};
   for(const k of ["eSt","eUp"])$("#"+k+"T").onclick=()=>{const bx=$("#"+k+"Box"),o=bx.style.display==="none";bx.style.display=o?"":"none";$("#"+k+"P").textContent=o?"−":"+"};
@@ -656,7 +660,7 @@ async function vEntry(){
 /* ---- Bulk entry (office / approved staff): all trades for one date + shift in one table ---- */
 let bulkDate=null, bulkShift=null;
 async function vBulk(msgHtml=""){
-  bulkDate=bulkDate||today(); bulkShift=bulkShift||(new Date().getHours()<12?"1":"2");
+  bulkDate=bulkDate||today(); bulkShift=bulkShift||defShift();
   const date=bulkDate, shift=bulkShift;
   const [allEnts,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
   const ents=allEnts.filter(e=>e.shift===shift), item=await dayItem(date);
