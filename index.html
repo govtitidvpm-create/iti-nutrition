@@ -378,7 +378,7 @@ function upHtml(){
 async function updateNotice(){
   await loadQ();
   const n=$("#notice"), d=duty(), mine=ls.get("nut_last",{}).trade;
-  if(HOL(today())===undefined&&dutyHit(d,mine)){n.innerHTML=`🔔 Today is <b>${esc(trName(d.trade))} – batch ${esc(d.code)}</b>'s distribution day. Open the <b>🚚 Distribution</b> tab and tap Complete when done.`;n.classList.remove("hide")}
+  if(HOL(today())===undefined&&dutyHit(d,mine)){n.innerHTML=`<span class="ml">🔔 ഇന്ന് <b>${esc(trName(d.trade))} – batch ${esc(d.code)}</b>-ന്റെ distribution ദിവസമാണ്. വിതരണം കഴിഞ്ഞ് <b>🚚 Distribution</b> tab-ൽ <b>Complete</b> അമർത്തുക.</span>`;n.classList.remove("hide")}
   else n.classList.add("hide");
 }
 async function go(){
@@ -405,13 +405,16 @@ const promptedKeys=new Set();
 function showDutyPrompt(d){
   document.querySelector(".modalbg")?.remove();
   const m=document.createElement("div"); m.className="modalbg";
-  m.innerHTML=`<div class="modalbox"><div style="font-size:42px">🔔</div><h3>Today is your distribution day!</h3>
-    <p><b>${esc(trName(d.trade))} – batch ${esc(d.code)}</b> is on distribution duty today.<br>Please open the <b>🚚 Distribution</b> tab, hand out the items and tap Complete.</p>
+  m.innerHTML=`<div class="modalbox ml"><div style="font-size:42px">🔔</div>
+    <h3 style="font-size:21px;line-height:1.5">ഇന്ന് നിങ്ങളുടെ<br>Distribution ദിവസമാണ്!</h3>
+    <p style="font-size:17px;line-height:1.7;margin:8px 0"><b>${esc(trName(d.trade))}</b><br>Batch: <b style="font-size:24px">${esc(d.code)}</b></p>
+    <p style="font-size:15px;line-height:1.8">ഇന്ന് nutrition വിതരണം ചെയ്യേണ്ടത് ഈ batch ആണ്. വിതരണം ചെയ്ത ശേഷം <b>🚚 Distribution</b> tab തുറന്ന് checklist-ൽ ✔ tick ചെയ്ത് <b>Complete distribution</b> അമർത്തുക.</p>
+    <p class="muted" style="font-size:12px;margin:6px 0 12px">Today is your distribution day – open the Distribution tab and tap Complete when done.</p>
     <button id="mOk" style="width:100%;font-size:18px;padding:12px">OK</button></div>`;
   document.body.appendChild(m); m.querySelector("#mOk").onclick=()=>m.remove();
 }
 function dutyPrompt(force){
-  const d=duty(), tr=$("#eTrade")?.value;
+  const d=duty(), tr=$("#eTrade")?.value||ls.get("nut_last",{}).trade;
   if(HOL(today())!==undefined||!dutyHit(d,tr))return;
   const k=today()+"_"+tr; if(!force&&promptedKeys.has(k))return;
   promptedKeys.add(k); showDutyPrompt(d);
@@ -499,7 +502,7 @@ async function vEntry(){
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");}
     const du=duty();
-    $("#eDuty").innerHTML=qWarn()+(dutyHit(du,$("#eTrade").value)?`<div class="msg duty">🔔 <b>Today is your distribution day!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b> is on distribution duty. Please open the <b>🚚 Distribution</b> tab, hand out the items and tap Complete.</div>`:"");
+    $("#eDuty").innerHTML=qWarn()+(dutyHit(du,$("#eTrade").value)?`<div class="msg duty ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b>. വിതരണം ചെയ്ത ശേഷം <b>🚚 Distribution</b> tab തുറന്ന് checklist tick ചെയ്ത് <b>Complete distribution</b> അമർത്തുക.</div>`:"");
     const sub=ents.filter(e=>e.shift===shift);
     $("#eStTitle").textContent=`👁 Shift ${shift} status – ${sub.length} of ${TRADES.length} entered`;
     $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
@@ -1162,6 +1165,7 @@ async function start(){
   officeView=DEMO?ls.get("nut_office",false):isStaffUser;
   try{localStorage.removeItem("nut_cal");localStorage.removeItem("nut_calseq")}catch(e){}   // old calendar-reminder data
   setRoleBtn(); tab=(DEMO?officeView:isAdminUser)?"dash":"entry"; await go(); checkReminder();
+  setTimeout(()=>dutyPrompt(false),400);        // duty batch: Malayalam popup when the app is opened
 }
 /* ---- install on phone (PWA) ---- */
 let instEvt=null;
