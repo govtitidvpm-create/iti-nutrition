@@ -82,6 +82,12 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 .modalbox h3{margin:0 0 8px;font-size:20px}
 @page{margin:10mm}
 #printArea{display:none}
+.moresep{display:flex;align-items:center;gap:10px;margin:26px 4px 10px;color:var(--m);font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.moresep:before,.moresep:after{content:"";flex:1;border-top:1px dashed #cbd5e1}
+.moregrp{padding:4px 14px}.tgrow{border-bottom:1px solid var(--l)}.tgrow:last-child{border-bottom:0}
+.tgh{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;margin:0;padding:14px 0;font-size:16px}.tgh .tgt{flex:1}
+.tgp{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1;flex:none}
+.tgb{font-size:12px;font-weight:600;color:var(--o)}.tgbody{padding:0 0 14px}
 .gd{border:1px solid var(--l);border-radius:10px;margin:8px 0;background:#fff}.gd summary{cursor:pointer;padding:12px 14px;font-weight:700;font-size:16px}.gd>div{padding:0 14px 10px;line-height:1.75;font-size:15px}.gd ol,.gd ul{margin:4px 0;padding-left:22px}.gd li{margin:4px 0}
 .ml{font-family:"Noto Sans Malayalam","Manjari","Kartika","Nirmala UI",sans-serif}
 .pslip{border:3px solid #000;border-radius:12px;padding:22px 18px;text-align:center;max-width:520px;margin:0 auto 18px;color:#000;page-break-inside:avoid}
@@ -426,33 +432,41 @@ async function vEntry(){
     <div class="seg" id="eShift"><button data-s="1">1st Shift</button><button data-s="2">2nd Shift</button></div>
     <label>Trade / batch</label>
     <select id="eTrade">${TRADES.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>
+    <label>Your name</label><input id="eName" value="${esc(last.name||user?.displayName||user?.email||"")}">
     <div id="eCountWrap"><label>Number of trainees PRESENT today</label>
     <input id="eCount" class="big" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></div>
-    <label id="eRemT" style="cursor:pointer;display:inline-flex;align-items:center;gap:8px;user-select:none">Remarks <span id="eRemP" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1">+</span></label>
-    <div id="eRemBox" style="display:none">
-    <div class="seg" id="eKind"><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button><button data-k="other">Specify</button></div>
-    <div id="ePer" class="msg info" style="display:none;margin-top:8px"><b id="ePerT"></b>
-      <div class="row"><div><label>From</label><input type="date" id="ePF"></div><div><label>To</label><input type="date" id="ePT"></div></div>
-      <p class="muted" style="margin:6px 0 0">This trade's shift will show automatically as <b id="ePerK"></b> on every day in this range – no daily entry needed (0 trainees, no milk/items).</p></div>
-    <input id="eRem" placeholder="Type a remark (optional)" style="margin-top:8px">
-    </div>
-    <div id="ePList"></div>
-    <label>Your name</label><input id="eName" value="${esc(last.name||user?.displayName||user?.email||"")}">
     <div id="eDuty"></div>
     <div id="eNote"></div>
     <p><button id="eSave" style="width:100%;font-size:18px;padding:14px">Submit</button></p>
     <div id="eMsg"></div>
   </div>
-  <div class="card"><h2 id="eStTitle"></h2><div id="eSt"></div></div>
-  <div class="card"><h2>🚚 Upcoming distribution</h2>${upHtml()}</div>
-  <div class="card"><h2 id="ePushT" style="cursor:pointer;display:flex;align-items:center;gap:8px;user-select:none;margin:0">🔔 Phone notification reminder <span id="ePushP" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1">+</span></h2>
-    <div id="ePushBox" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
-    <div id="ePush"></div></div></div>`;
+  <div class="moresep"><span>More options</span></div>
+  <div class="card moregrp">
+    <div class="tgrow"><h3 class="tgh" id="eRemT"><span class="tgt">📝 Remarks · OJT · Holiday</span><span id="eRemBadge" class="tgb"></span><span class="tgp" id="eRemP">+</span></h3>
+    <div id="eRemBox" class="tgbody" style="display:none">
+      <p class="muted" style="margin:0 0 6px">Type a remark for today, or choose OJT / On Holiday / Specify for several days.</p>
+      <div class="seg" id="eKind"><button data-k="ojt">OJT</button><button data-k="holiday">On Holiday</button><button data-k="other">Specify</button></div>
+      <div id="ePer" class="msg info" style="display:none;margin-top:8px"><b id="ePerT"></b>
+        <div class="row"><div><label>From</label><input type="date" id="ePF"></div><div><label>To</label><input type="date" id="ePT"></div></div>
+        <p class="muted" style="margin:6px 0 0">This trade's shift will show automatically as <b id="ePerK"></b> on every day in this range – no daily entry needed (0 trainees, no milk/items).</p></div>
+      <input id="eRem" placeholder="Type a remark (optional)" style="margin-top:8px">
+      <p><button id="eRSave" class="sec" style="width:100%">Save remark</button></p><div id="eRMsg"></div>
+      <div id="ePList"></div>
+    </div></div>
+    <div class="tgrow"><h3 class="tgh" id="eStT"><span class="tgt"><span id="eStTitle">👁 Shift status</span></span><span class="tgp" id="eStP">+</span></h3>
+    <div id="eStBox" class="tgbody" style="display:none"><div id="eSt"></div></div></div>
+    <div class="tgrow"><h3 class="tgh" id="eUpT"><span class="tgt">🚚 Upcoming distribution</span><span class="tgp" id="eUpP">+</span></h3>
+    <div id="eUpBox" class="tgbody" style="display:none">${upHtml()}</div></div>
+    <div class="tgrow"><h3 class="tgh" id="ePushT"><span class="tgt">🔔 Phone notification reminder</span><span class="tgp" id="ePushP">+</span></h3>
+    <div id="ePushBox" class="tgbody" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
+    <div id="ePush"></div></div></div>
+  </div>`;
   let shift=last.shift, kind="";
   const setOpen=o=>{$("#eRemBox").style.display=o?"":"none";$("#eRemP").textContent=o?"−":"+";if(!o&&kind)setKind("")};
   $("#eRemT").onclick=()=>{const o=$("#eRemBox").style.display==="none";setOpen(o);if(!o)refresh()};
+  for(const k of ["eSt","eUp"])$("#"+k+"T").onclick=()=>{const bx=$("#"+k+"Box"),o=bx.style.display==="none";bx.style.display=o?"":"none";$("#"+k+"P").textContent=o?"−":"+"};
   const setKind=k=>{kind=k;if(k)$("#eRemBox").style.display="",$("#eRemP").textContent="−";document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
-    $("#ePer").style.display=k?"":"none"; $("#eCountWrap").style.display=k?"none":"";
+    $("#ePer").style.display=k?"":"none"; $("#eRSave").textContent=k==="other"?"Save remark for these dates":k?"Save "+KIND[k]+" period":"Save remark"; $("#eRMsg").innerHTML="";
     $("#eRem").placeholder=k==="other"?"Describe it – required (e.g. Exam duty, Study tour)":k?"Extra remark (optional)":"Type a remark (optional)";
     if(k){$("#ePerT").textContent=(k==="other"?"Specify":KIND[k])+" – choose the dates"; $("#ePerK").textContent=k==="other"?"the remark you type below":KIND[k]; $("#ePF").value=$("#ePT").value=cur()}
     $("#eMsg").innerHTML=""};
@@ -463,16 +477,17 @@ async function vEntry(){
   async function refresh(){
     setShift();
     const d=cur(), ents=await DB.getEntries(d,d), tr0=$("#eTrade").value, mine=ents.find(e=>e.id===eid(d,shift,tr0)&&!e.auto), auto=ents.find(e=>e.id===eid(d,shift,tr0)&&e.auto);
-    $("#eCount").value=mine?mine.count:""; $("#eRem").value=mine?.remarks||""; if(mine?.remarks)setOpen(true);
+    $("#eCount").value=mine?mine.count:""; if(!kind)$("#eRem").value=mine?.remarks||"";
     if(!$("#ePF").value||kind==="")$("#ePF").value=$("#ePT").value=d;
     try{const ps=(await DB.getPeriods(d,"2100-01-01")).filter(p=>p.trade===tr0&&p.shift===shift).sort((a,b)=>a.from.localeCompare(b.from));
+      $("#eRemBadge").textContent=ps.length?`${ps.length} period${ps.length>1?"s":""} set`:(mine?.remarks?"remark saved":"");
       $("#ePList").innerHTML=ps.length?`<div class="msg info" style="margin-top:8px"><b>Current OJT / holiday periods – ${esc(trName(tr0))}, shift ${shift}</b>${ps.map(p=>`<div style="margin-top:6px">${esc(KIND[p.kind])}: <b>${dmy(p.from)} → ${dmy(p.to)}</b>${p.note?" – "+esc(p.note):""} <span class="muted">(by ${esc(p.byEmail||p.by||"?")})</span> <button class="sec sm" data-dp="${esc(p.id)}">Delete</button></div>`).join("")}</div>`:"";
       document.querySelectorAll("[data-dp]").forEach(b=>b.onclick=async()=>{
         if(!b.dataset.sure){b.dataset.sure=1;b.textContent="Tap again to delete";setTimeout(()=>{b.dataset.sure="";b.textContent="Delete"},4000);return}
         const p=ps.find(x=>x.id===b.dataset.dp); await DB.delPeriod(p.id);
         await audit("period",`${KIND[p.kind]} period removed for ${trName(p.trade)} shift ${p.shift}: ${dmy(p.from)} to ${dmy(p.to)}`,{trade:p.trade,shift:p.shift,from:p.from,to:p.to,kind:p.kind,removed:true});
         refresh()});
-    }catch(e){$("#ePList").innerHTML=""}
+    }catch(e){$("#ePList").innerHTML="";$("#eRemBadge").textContent=mine?.remarks?"remark saved":""}
     $("#eNote").innerHTML=holBanner(d)+(auto&&!mine?`<div class="msg info">📅 This batch is on <b>${esc(auto.remarks)}</b> until <b>${dmy(auto.periodTo)}</b> – no daily entry needed. Enter a count below only if the batch is back earlier.</div>`:"")+(locked()&&HOL(d)===undefined?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
       :`<div class="msg info">Entry for shift ${shift} closes at ${cutoff(S,shift)}.${mine?` Already submitted: <b>${mine.count}</b> by <b>${esc(mine.editedByEmail||mine.byEmail||mine.by||"?")}</b> at ${new Date(mine.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Submitting again will <b>replace</b> it.`:""}</div>`);
     $("#eSave").disabled=locked();
@@ -482,12 +497,11 @@ async function vEntry(){
      $("#eState").className="estate "+cls;
      $("#eState").innerHTML=hol?`<span style="font-size:26px">🎉</span><span>HOLIDAY – NO ENTRY NEEDED<small>${dmy(d)}${HOL(d)?" · "+esc(HOL(d)):""}</small></span>`:(auto&&!mine)?`<span style="font-size:26px">📅</span><span>${esc(auto.remarks.toUpperCase())} – NO ENTRY NEEDED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · until ${dmy(auto.periodTo)}</small></span>`:ok?`<span style="font-size:26px">✅</span><span>ATTENDANCE MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · ${mine.count} trainees${who?" · by "+esc(who):""}</small></span>`
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
-     $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");
-     if(kind){$("#eSave").className="";$("#eSave").textContent=kind==="other"?"Save remark for these dates":"Save "+KIND[kind]+" period"}}
+     $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");}
     const du=duty();
     $("#eDuty").innerHTML=qWarn()+(dutyHit(du,$("#eTrade").value)?`<div class="msg duty">🔔 <b>Today is your distribution day!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b> is on distribution duty. Please open the <b>🚚 Distribution</b> tab, hand out the items and tap Complete.</div>`:"");
     const sub=ents.filter(e=>e.shift===shift);
-    $("#eStTitle").textContent=`Shift ${shift} – submitted ${sub.length} of ${TRADES.length}`;
+    $("#eStTitle").textContent=`👁 Shift ${shift} status – ${sub.length} of ${TRADES.length} entered`;
     $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
   }
   const remember=()=>{ls.set("nut_last",{shift,trade:$("#eTrade").value,name:$("#eName").value.trim()});if($("#ePushBox")?.style.display==="")drawPush()};
@@ -528,9 +542,9 @@ async function vEntry(){
   document.querySelectorAll("#eShift button").forEach(b=>b.onclick=()=>{shift=b.dataset.s;setKind("");remember();refresh()});
   document.querySelectorAll("#eKind button").forEach(b=>b.onclick=()=>{setKind(kind===b.dataset.k?"":b.dataset.k);refresh()});
   $("#eTrade").onchange=()=>{setKind("");remember();refresh();dutyPrompt(true)}; $("#eName").oninput=remember; if(admin)$("#eDate").onchange=()=>{setKind("");refresh()};
-  $("#eSave").onclick=async()=>{
+  $("#eRSave").onclick=async()=>{
     if(kind){
-      const f=$("#ePF").value, t=$("#ePT").value, trade=$("#eTrade").value, name=$("#eName").value.trim(), note=$("#eRem").value.trim(), E=m=>($("#eMsg").innerHTML=`<div class="msg err">${m}</div>`);
+      const f=$("#ePF").value, t=$("#ePT").value, trade=$("#eTrade").value, name=$("#eName").value.trim(), note=$("#eRem").value.trim(), E=m=>($("#eRMsg").innerHTML=`<div class="msg err">${m}</div>`);
       if(!name)return E("Enter your name.");
       if(kind==="other"&&!note)return E("Type what the remark is for (for example Exam duty) in the box below.");
       if(!f||!t)return E("Choose both From and To dates.");
@@ -541,17 +555,33 @@ async function vEntry(){
       try{
         const clash=(await DB.getPeriods(f,t)).filter(p=>p.trade===trade&&p.shift===shift);
         if(clash.length)return E(`${esc(trName(trade))} shift ${shift} already has ${esc(KIND[clash[0].kind])} from ${dmy(clash[0].from)} to ${dmy(clash[0].to)}. Delete that period first (list below), then add the new one.`);
-        $("#eSave").disabled=true;
+        $("#eRSave").disabled=true;
         const p={id:"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),trade,shift,kind,from:f,to:t,note,by:name,byEmail:me,at:new Date().toISOString()};
         await DB.putPeriod(p);
         await audit("period",`${KIND[kind]} set for ${trName(trade)} shift ${shift}: ${dmy(f)} to ${dmy(t)}${note?" ("+note+")":""}`,{trade,shift,from:f,to:t,kind});
-        remember(); const k0=kind; setKind(""); $("#eRem").value=""; setOpen(false);
+        remember(); const k0=kind; setKind(""); $("#eRem").value="";
         await refresh();
-        $("#eMsg").innerHTML=`<div class="msg ok">✔ ${esc(KIND[k0])} saved for ${esc(trName(trade))} – shift ${shift}: ${dmy(f)} to ${dmy(t)}. It will show automatically in the reports.</div>`;
+        $("#eRMsg").innerHTML=`<div class="msg ok">✔ ${esc(KIND[k0])} saved for ${esc(trName(trade))} – shift ${shift}: ${dmy(f)} to ${dmy(t)}. It will show automatically in the reports.</div>`;
       }catch(err){E("Could not save: "+esc(err.message))}
-      finally{$("#eSave").disabled=locked()}
+      finally{$("#eRSave").disabled=false}
       return;
     }
+    // plain one-day remark → saved on today's entry
+    const d=cur(), trade=$("#eTrade").value, rem=$("#eRem").value.trim(), E=m=>($("#eRMsg").innerHTML=`<div class="msg err">${m}</div>`);
+    if(locked())return E(HOL(d)!==undefined?"Today is a holiday – no entry needed.":"Entry for this shift is closed. Please contact the office.");
+    const prev=(await DB.getEntries(d,d)).find(e=>e.id===eid(d,shift,trade)&&!e.auto);
+    if(!prev)return E("Enter today's count above and tap Submit first – then save the remark here.");
+    if((prev.remarks||"")===rem)return ($("#eRMsg").innerHTML=`<div class="msg info">No change.</div>`);
+    const me=user?.email||("demo:"+($("#eName").value.trim()||"?")), now=new Date().toISOString();
+    $("#eRSave").disabled=true;
+    try{
+      await DB.putEntry({...prev,remarks:rem,editedByEmail:me,editedAt:now,edits:(prev.edits||0)+1});
+      await audit("entry",`Remark ${rem?"set":"removed"} for ${trName(trade)} shift ${shift} (${dmy(d)})${rem?": "+rem:""}`,{entryDate:d,trade,shift,remark:rem});
+      await refresh(); $("#eRMsg").innerHTML=`<div class="msg ok">✔ Remark saved.</div>`;
+    }catch(err){E("Could not save: "+esc(err.message))}
+    finally{$("#eRSave").disabled=false}
+  };
+  $("#eSave").onclick=async()=>{
     const c=$("#eCount").value.trim(); if(c===""||!/^\d+$/.test(c)){$("#eMsg").innerHTML=`<div class="msg err">Enter the count as a whole number (0 or more).</div>`;return}
     if(+c>200){$("#eMsg").innerHTML=`<div class="msg err">${+c} trainees looks too high – please check the number.</div>`;return}
     const d=cur(), trade=$("#eTrade").value, name=$("#eName").value.trim();
@@ -920,8 +950,8 @@ const GUIDE_USER=[
    <li>Page <span style="color:#c0392b"><b>ചുവപ്പ്</b></span> = entry ചെയ്തിട്ടില്ല. <span style="color:#1a9d63"><b>പച്ച</b></span> = entry ചെയ്തു.</li>
    <li>തെറ്റിയാൽ cut-off സമയത്തിന് മുമ്പ് ശരിയായ എണ്ണം നൽകി <b>Update</b> അമർത്തുക.</li>
    <li>Cut-off സമയം കഴിഞ്ഞാൽ entry സാധ്യമല്ല – <b>office-നെ</b> അറിയിക്കുക.</li></ol>`],
- ["📝 Remarks – OJT / Holiday / Specify",`<ol><li>Remarks-ന് അടുത്തുള്ള <b>+</b> അമർത്തുക.</li>
-   <li>ഒരു ദിവസത്തേക്കുള്ള remark: ബട്ടൺ ഒന്നും തിരഞ്ഞെടുക്കാതെ box-ൽ type ചെയ്യുക.</li>
+ ["📝 Remarks – OJT / Holiday / Specify",`<ol><li>Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>📝 Remarks · OJT · Holiday</b>-ന്റെ <b>+</b> അമർത്തുക.</li>
+   <li>ഇന്നത്തേക്കുള്ള remark: ആദ്യം എണ്ണം Submit ചെയ്യുക. പിന്നീട് ബട്ടൺ ഒന്നും തിരഞ്ഞെടുക്കാതെ box-ൽ type ചെയ്ത് <b>Save remark</b>.</li>
    <li>Batch കുറച്ചു ദിവസം <b>OJT</b>-ലോ <b>On Holiday</b>-ലോ ആണെങ്കിൽ ആ ബട്ടൺ അമർത്തി <b>From – To</b> തീയതി നൽകി Save ചെയ്യുക. മറ്റ് കാരണങ്ങൾക്ക് <b>Specify</b> അമർത്തി കാരണം type ചെയ്യുക.</li>
    <li>ആ ദിവസങ്ങളിൽ entry വേണ്ട – report-ൽ remark തനിയെ വരും. Batch നേരത്തെ തിരിച്ചെത്തിയാൽ list-ൽ നിന്ന് <b>Delete</b> ചെയ്യുക.</li></ol>`],
  ["🎉 അവധി ദിവസങ്ങൾ",`<p><b>ശനി, ഞായർ</b>, office mark ചെയ്ത അവധികൾ എന്നീ ദിവസങ്ങളിൽ entry വേണ്ട. App-ൽ “Holiday – no entry needed” എന്ന് കാണിക്കും.</p>`],
@@ -930,8 +960,8 @@ const GUIDE_USER=[
    <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
    <li>ഓരോ trade-നും കൊടുക്കുമ്പോൾ checklist-ൽ ✔ tick ചെയ്യുക. പിന്നീട് <b>Complete distribution</b> → <b>Yes, complete</b>.</li>
    <li>Tick ചെയ്യാത്ത trade ഉണ്ടെങ്കിൽ കാരണം എഴുതി <b>GO</b> എന്ന് type ചെയ്ത് complete ചെയ്യാം.</li></ol>`],
- ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ൽ കാണാം.</p>`],
- ["🔔 Phone notification reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>Phone notification reminder +</b> അമർത്തുക.</li>
+ ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, Today's Entry-യിലെ <b>More options → Shift status</b>-ലും കാണാം.</p>`],
+ ["🔔 Phone notification reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Phone notification reminder +</b> അമർത്തുക.</li>
    <li>Reminder വേണ്ട സമയം (07:30 മുതൽ cut-off-ന് മുമ്പ്) നൽകി <b>Turn on reminders</b> → ഫോൺ ചോദിക്കുമ്പോൾ <b>Allow</b>.</li>
    <li>പ്രവൃത്തി ദിവസങ്ങളിൽ, നിങ്ങളുടെ trade entry ചെയ്തിട്ടില്ലെങ്കിൽ മാത്രം notification വരും. App അടച്ചിരുന്നാലും വരും.</li>
    <li>iPhone-ൽ ആദ്യം app <b>Add to Home Screen</b> ചെയ്ത് അവിടെ നിന്ന് തുറക്കണം. നിർത്താൻ <b>Turn off</b>.</li></ol>`]
