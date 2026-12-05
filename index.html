@@ -355,7 +355,7 @@ function tabsFor(){
 function renderTabs(){
   const t=tabsFor(); if(!t.find(x=>x[0]===tab))tab=t[0][0];
   const du=duty(), mine=ls.get("nut_last",{}).trade;
-  $("#tabs").innerHTML=t.map(([k,l])=>`<button class="${k===tab?"on":""}" data-tab="${k}">${l}${k==="dist"&&dutyHit(du,mine)?" 🔔":""}</button>`).join("");
+  $("#tabs").innerHTML=t.map(([k,l])=>`<button class="${k===tab?"on":""}" data-tab="${k}">${l}${k==="dist"&&HOL(today())===undefined&&dutyHit(du,mine)?" 🔔":""}</button>`).join("");
 }
 document.addEventListener("click",e=>{const k=e.target?.dataset?.tab;if(k){tab=k;go()}});
 /* ---- distribution queue helpers ---- */
@@ -372,6 +372,8 @@ const DEFNAME=Object.fromEntries(DEFAULT_TRADES.split("\n").map(x=>{const[i,...n
 const dutyHit=(d,id)=>!!d&&!!id&&(d.trade===id||String(trName(id)).trim().toLowerCase()===DEFNAME[d.trade]);
 function upHtml(){
   const d=duty(), rest=d?Q.order.slice(1,6):Q.order.slice(0,5);
+  const h=HOL(today());
+  if(h!==undefined&&d)return `<p>Today: <b>holiday</b>${h?" ("+esc(h)+")":""} – no distribution.</p><p>Next duty: <b>${esc(d.code)}</b> (${esc(trName(d.trade))})</p><p>Then: ${Q.order.slice(1,5).map(c=>`<span class="pill ok" style="margin:2px">${esc(c)}</span>`).join(" ")}</p>`;
   const today_=d?`<b>${esc(d.code)}</b> (${esc(trName(d.trade))})`:(Q.lastDone===today()?"✔ completed for today":(today()<Q.start?`starts ${dmy(Q.start)}`:"—"));
   return `<p>Today's duty: ${today_}</p><p>Next 5: ${rest.map(c=>`<span class="pill ok" style="margin:2px" title="${esc(trName(ROTMAP[c]?.trade))}">${esc(c)}</span>`).join(" ")}</p>`;
 }
@@ -514,7 +516,7 @@ async function vEntry(){
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");}
     const du=duty();
-    $("#eDuty").innerHTML=qWarn()+(dutyHit(du,$("#eTrade").value)?`<div class="msg duty ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b>. വിതരണം ചെയ്ത ശേഷം <b>🚚 Distribution</b> tab തുറന്ന് checklist tick ചെയ്ത് <b>Complete distribution</b> അമർത്തുക.</div>`:"");
+    $("#eDuty").innerHTML=qWarn()+(HOL(today())===undefined&&dutyHit(du,$("#eTrade").value)?`<div class="msg duty ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b>. വിതരണം ചെയ്ത ശേഷം <b>🚚 Distribution</b> tab തുറന്ന് checklist tick ചെയ്ത് <b>Complete distribution</b> അമർത്തുക.</div>`:"");
     const sub=ents.filter(e=>e.shift===shift);
     $("#eStTitle").textContent=`👁 Shift ${shift} status – ${sub.length} of ${TRADES.length} entered`;
     $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
