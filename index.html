@@ -413,12 +413,24 @@ function showDutyPrompt(d){
     <button id="mOk" style="width:100%;font-size:18px;padding:12px">OK</button></div>`;
   document.body.appendChild(m); m.querySelector("#mOk").onclick=()=>m.remove();
 }
+/* force = trade just selected. Otherwise (app opened / brought back to the screen) show at most once every 30 minutes. */
 function dutyPrompt(force){
   const d=duty(), tr=$("#eTrade")?.value||ls.get("nut_last",{}).trade;
   if(HOL(today())!==undefined||!dutyHit(d,tr))return;
-  const k=today()+"_"+tr; if(!force&&promptedKeys.has(k))return;
-  promptedKeys.add(k); showDutyPrompt(d);
+  if(!force&&Date.now()-(+ls.get("nut_dutyseen",0))<30*60000)return;
+  ls.set("nut_dutyseen",Date.now()); showDutyPrompt(d);
 }
+/* installed app: when it comes back to the screen, refresh the duty and show the popup / reminder again */
+let _resumeT=0;
+async function onResume(){
+  if(document.visibilityState!=="visible"||!S||$("#app")?.classList.contains("hide"))return;
+  if(Date.now()-_resumeT<3000)return; _resumeT=Date.now();
+  try{await updateNotice()}catch(e){}
+  dutyPrompt(false); checkReminder();
+}
+document.addEventListener("visibilitychange",onResume);
+window.addEventListener("pageshow",e=>{if(e.persisted)onResume()});
+window.addEventListener("focus",onResume);
 
 /* ---- Entry ---- */
 async function vEntry(){
