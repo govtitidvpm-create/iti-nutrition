@@ -745,7 +745,6 @@ async function vDist(){
   let selTrade=d0?.trade||ls.get("nut_dtrade",null)||last.trade;   // today's duty trade first (until distribution is done), else the trade remembered on this device
   if(!rotTrades.find(t=>t.id===selTrade))selTrade=rotTrades[0]?.id;
   view().innerHTML=`
-  <div class="card"><h2>Distribution rotation</h2>${qWarn()}<div id="dUp">${upHtml()}</div></div>
   <div class="card"><h2>Distribute</h2>
     <label>Your trade</label><select id="dTrade">${rotTrades.map(t=>`<option value="${esc(t.id)}" ${t.id===selTrade?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
     <label>Batch</label><select id="dBatch"></select>
@@ -754,6 +753,7 @@ async function vDist(){
     <div id="dItemNote"></div>
     <div id="dInfo"></div><div id="dList"></div><div id="dMsg"></div>
   </div>
+  <div class="card"><h2>Distribution rotation</h2>${qWarn()}<div id="dUp">${upHtml()}</div></div>
   ${admin?`<div class="card noprint"><h2>Office: rotation control</h2>
     <div class="row"><div><label>Make this batch the duty batch</label><select id="aBatch">${Q.order.map(c=>`<option>${esc(c)}</option>`).join("")}</select></div>
     <div><label>Rotation starts on</label><input type="date" id="aStart" value="${esc(Q.start)}"></div></div>
