@@ -380,7 +380,7 @@ function upHtml(){
 async function updateNotice(){
   await loadQ();
   const n=$("#notice"), d=duty(), mine=ls.get("nut_last",{}).trade;
-  if(HOL(today())===undefined&&dutyHit(d,mine)){n.innerHTML=`<span class="ml">🔔 ഇന്ന് <b>${esc(trName(d.trade))} – batch ${esc(d.code)}</b>-ന്റെ distribution ദിവസമാണ്. വിതരണം കഴിഞ്ഞ് <b>🚚 Distribution</b> tab-ൽ <b>Complete</b> അമർത്തുക.</span>`;n.classList.remove("hide")}
+  if(HOL(today())===undefined&&dutyHit(d,mine)){n.innerHTML=`<span class="ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b> ${esc(trName(d.trade))} – batch ${esc(d.code)}. വിതരണം ചെയ്ത ശേഷം 🚚 <b>Distribution</b> tab <b>Complete distribution</b> അമർത്തുക.</span>`;n.classList.remove("hide")}
   else n.classList.add("hide");
 }
 async function go(){
@@ -398,6 +398,8 @@ async function audit(type,detail,extra={}){
   try{await DB.addAudit({id:`${Date.now()}_${Math.random().toString(36).slice(2,7)}`,at:new Date().toISOString(),day:today(),by:user?.email||"demo-user",type,detail,...extra})}
   catch(e){console.error("audit failed",e)}
 }
+const distRem=l=>{const m=l.remarks||{};const a=Object.entries(m).filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`);
+  if((l.notTicked||[]).length)a.push("not ticked: "+l.notTicked.map(trName).join(", ")+(l.reason?" – "+l.reason:""));return a.join("; ")};
 const KIND={ojt:"OJT",holiday:"On Holiday",other:"Remark"};
 const autoLbl=e=>e.kind==="other"?e.remarks:KIND[e.kind];
 const whoTxt=e=>e?(e.auto?`auto – ${KIND[e.kind]} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
@@ -408,10 +410,9 @@ function showDutyPrompt(d){
   document.querySelector(".modalbg")?.remove();
   const m=document.createElement("div"); m.className="modalbg";
   m.innerHTML=`<div class="modalbox ml"><div style="font-size:42px">🔔</div>
-    <h3 style="font-size:21px;line-height:1.5">ഇന്ന് നിങ്ങളുടെ<br>Distribution ദിവസമാണ്!</h3>
-    <p style="font-size:17px;line-height:1.7;margin:8px 0"><b>${esc(trName(d.trade))}</b><br>Batch: <b style="font-size:24px">${esc(d.code)}</b></p>
-    <p style="font-size:15px;line-height:1.8">ഇന്ന് nutrition വിതരണം ചെയ്യേണ്ടത് ഈ batch ആണ്. വിതരണം ചെയ്ത ശേഷം <b>🚚 Distribution</b> tab തുറന്ന് checklist-ൽ ✔ tick ചെയ്ത് <b>Complete distribution</b> അമർത്തുക.</p>
-    <p class="muted" style="font-size:12px;margin:6px 0 12px">Today is your distribution day – open the Distribution tab and tap Complete when done.</p>
+    <h3 style="font-size:22px;line-height:1.5;margin:6px 0 10px">ഇന്ന് നിങ്ങളുടെ<br>Distribution ദിവസമാണ്!</h3>
+    <p style="font-size:18px;font-weight:700;margin:6px 0 2px">${esc(trName(d.trade))}</p>
+    <p class="muted" style="font-size:14px;margin:0 0 14px">Batch ${esc(d.code)}</p>
     <button id="mOk" style="width:100%;font-size:18px;padding:12px">OK</button></div>`;
   document.body.appendChild(m); m.querySelector("#mOk").onclick=()=>m.remove();
 }
@@ -516,7 +517,7 @@ async function vEntry(){
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");}
     const du=duty();
-    $("#eDuty").innerHTML=qWarn()+(HOL(today())===undefined&&dutyHit(du,$("#eTrade").value)?`<div class="msg duty ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b><br>${esc(trName(du.trade))} – batch <b>${esc(du.code)}</b>. വിതരണം ചെയ്ത ശേഷം <b>🚚 Distribution</b> tab തുറന്ന് checklist tick ചെയ്ത് <b>Complete distribution</b> അമർത്തുക.</div>`:"");
+    $("#eDuty").innerHTML=qWarn()+(HOL(today())===undefined&&dutyHit(du,$("#eTrade").value)?`<div class="msg duty ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b><br>${esc(trName(du.trade))} – batch ${esc(du.code)}. വിതരണം ചെയ്ത ശേഷം 🚚 <b>Distribution</b> tab <b>Complete distribution</b> അമർത്തുക.</div>`:"");
     const sub=ents.filter(e=>e.shift===shift);
     $("#eStTitle").textContent=`👁 Shift ${shift} status – ${sub.length} of ${TRADES.length} entered`;
     $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
@@ -758,56 +759,58 @@ async function vDist(){
     const selItem=$("#dItemSel")?.value||"";
     $("#dItemNote").innerHTML=selItem&&selItem!==item?`<div class="msg info">Planned item today was <b>${esc(item)}</b>. On Complete, today's item will be changed to <b>${esc(selItem)}</b> in the reports and supplier totals.</div>`:"";
     const batch=$("#dBatch").value; if(!batch){$("#dList").innerHTML="";return}
-    const key=`nut_tk_${date}_${batch}`, ticked=new Set(ls.get(key,[]));
+    const key=`nut_drem_${date}_${batch}`, saved=ls.get(key,{});
     const done=logs.find(l=>l.batch===batch);
     const by={};ents.forEach(e=>{if(e.count>0)by[e.trade]=(by[e.trade]||0)+e.count});
     const rows=TRADES.filter(t=>by[t.id]);
     const waiting=TRADES.filter(t=>!ents.some(e=>e.trade===t.id));
     let info="";
-    if(done)info=`<div class="msg ok">✔ ${esc(batch)} already completed today by ${esc(done.by)} at ${new Date(done.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}.</div>`;
+    if(done)info=`<div class="msg ok">✔ ${esc(batch)} already completed today by ${esc(done.by)} at ${new Date(done.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}.${distRem(done)?`<br>Remarks: ${esc(distRem(done))}`:""}</div>`;
     else if(d0&&d0.code===batch)info=`<div class="msg ok">★ ${esc(batch)} is today's duty batch.</div>`;
     else if(d0)info=`<div class="msg info">Today's duty batch is <b>${esc(d0.code)}</b>. If you distribute as <b>${esc(batch)}</b> instead, ${esc(batch)} moves to the end of the rotation and ${esc(d0.code)} stays next in line.</div>`;
     const blocked=!done&&Q.lastDone===date&&!admin;
     if(!done&&Q.lastDone===date)info=`<div class="msg info">Today's distribution is already completed${logs[0]?` (${esc(logs[0].batch)})`:""}. ${admin?"Office can still record another batch if needed.":"No other batch needs to distribute today."}</div>`;
     $("#dInfo").innerHTML=info;
-    const tm=rows.reduce((a,t)=>a+by[t.id],0);
-    $("#dList").innerHTML=`<h3 style="margin:14px 0 6px">Checklist – ${dmy(date)}${selItem?` (${esc(selItem)})`:""}</h3>
-      <div class="scroll"><table><thead><tr><th style="width:44px">✔</th><th>Trade</th><th class="n">Trainees</th><th class="n">Milk (L)</th></tr></thead><tbody>
-      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td></tr>`).join("")||`<tr><td colspan="4" class="muted">No attendance entered yet today.</td></tr>`}
-      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td></tr></tbody></table></div>
+    const tm=rows.reduce((a,t)=>a+by[t.id],0), off=done||blocked;
+    const nRem=()=>[...document.querySelectorAll("[data-rm]")].filter(x=>x.value.trim()).length;
+    $("#dList").innerHTML=`<div class="kpi" style="margin-top:12px"><div>Trainees today<b>${tm}</b></div><div>Milk (L)<b>${fmt(tm*S.milkPerHead)}</b></div>${selItem?`<div>Item<b>${esc(selItem)}</b></div>`:""}</div>
       ${waiting.length?`<p class="muted">Attendance not yet entered: ${waiting.map(t=>esc(t.id)).join(", ")}</p>`:""}
-      <p><button class="sec sm" id="dAll" ${done||blocked?"disabled":""}>Tick all</button> <button id="dDone" style="width:100%;font-size:18px;padding:14px;margin-top:8px" ${done||blocked?"disabled":""}>Complete distribution</button></p>`;
-    document.querySelectorAll("[data-tr]").forEach(c=>c.onchange=()=>ls.set(key,[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr)));
-    $("#dAll").onclick=()=>{document.querySelectorAll("[data-tr]").forEach(c=>c.checked=true);ls.set(key,rows.map(t=>t.id))};
+      <p><button id="dDone" class="btngreen" style="width:100%;font-size:19px;padding:16px;margin-top:6px" ${off?"disabled":""}>✔ Completed distribution</button></p>
+      <div class="tgrow" style="border:1px solid var(--l);border-radius:10px;padding:0 12px;margin-top:6px"><h3 class="tgh" id="dRemT"><span class="tgt">📝 Remarks <span class="muted" style="font-weight:400;font-size:13px">– only if any trade's distribution was different</span></span><span id="dRemB" class="tgb"></span><span class="tgp" id="dRemP">+</span></h3>
+      <div id="dRemBox" class="tgbody" style="display:none">
+        <p class="muted" style="margin:0 0 8px">Write a remark only against the trade that was different (e.g. “3 absent – gave 19”, “not collected”). Leave the others empty.</p>
+        ${rows.map(t=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><div style="flex:1;min-width:0"><b>${esc(t.name)}</b><div class="muted" style="font-size:12px">${esc(t.id)} · entered ${by[t.id]}</div></div>
+          <input data-rm="${esc(t.id)}" value="${esc(saved[t.id]||"")}" placeholder="remark" style="flex:1.2;min-width:0" ${off?"disabled":""}></div>`).join("")||`<p class="muted">No attendance entered yet today.</p>`}
+      </div></div>`;
+    const badge=()=>{const n=nRem();$("#dRemB").textContent=n?`${n} remark${n>1?"s":""}`:""};badge();
+    if(Object.values(saved).some(Boolean)){$("#dRemBox").style.display="";$("#dRemP").textContent="−"}
+    $("#dRemT").onclick=()=>{const bx=$("#dRemBox"),o=bx.style.display==="none";bx.style.display=o?"":"none";$("#dRemP").textContent=o?"−":"+"};
+    document.querySelectorAll("[data-rm]").forEach(x=>x.oninput=()=>{const m={};document.querySelectorAll("[data-rm]").forEach(y=>{if(y.value.trim())m[y.dataset.rm]=y.value.trim()});ls.set(key,m);badge()});
     $("#dDone").onclick=()=>{
       const name=$("#dName").value.trim();
       if(!name){$("#dMsg").innerHTML=`<div class="msg err">Enter your name.</div>`;return}
-      const un=[...document.querySelectorAll("[data-tr]")].filter(x=>!x.checked).map(x=>x.dataset.tr);
-      const tr=ROTMAP[batch]?.trade;
-      $("#dMsg").innerHTML=`<div class="msg ${un.length?"err":"info"}" style="font-size:16px"><b>Confirm distribution</b>
+      const rem={};document.querySelectorAll("[data-rm]").forEach(y=>{if(y.value.trim())rem[y.dataset.rm]=y.value.trim()});
+      const tr=ROTMAP[batch]?.trade, rl=Object.entries(rem);
+      $("#dMsg").innerHTML=`<div class="msg info" style="font-size:16px"><b>Confirm distribution</b>
         <div style="margin:8px 0;line-height:1.7">Distributor: <b>${esc(trName(tr))}</b><br>Batch: <b style="font-size:20px">${esc(batch)}</b><br>
-        ${selItem?`Item: <b>${esc(selItem)}</b> for ${tm} trainees · `:`${tm} trainees · `}Milk ${fmt(tm*S.milkPerHead)} L<br>By: <b>${esc(name)}</b></div>
-        ${un.length?`<b>Not ticked:</b> ${un.map(i=>esc(trName(i))).join(", ")}<br>
-        <label>Reason (optional)</label><input id="dReason" placeholder="e.g. trade absent">
-        <label>Type <b>GO</b> to complete anyway</label><input id="dGo" autocomplete="off">`:""}
-        <p><button id="dOk" ${un.length?"disabled":""}>Yes, complete</button> <button class="sec" id="dBack">Back</button></p></div>`;
-      if(un.length)$("#dGo").oninput=()=>{$("#dOk").disabled=$("#dGo").value.trim().toUpperCase()!=="GO"};
+        ${selItem?`Item: <b>${esc(selItem)}</b> for ${tm} trainees · `:`${tm} trainees · `}Milk ${fmt(tm*S.milkPerHead)} L<br>By: <b>${esc(name)}</b><br>
+        ${rl.length?`Remarks: ${rl.map(([k,v])=>`<b>${esc(k)}</b> – ${esc(v)}`).join("; ")}`:"All trades received as entered."}</div>
+        <p><button id="dOk">Yes, complete</button> <button class="sec" id="dBack">Back</button></p></div>`;
       $("#dBack").onclick=()=>{$("#dMsg").innerHTML=""};
-      $("#dOk").onclick=()=>finish(batch,name,un,un.length?$("#dReason").value.trim():"",key,selItem);
+      $("#dOk").onclick=()=>finish(batch,name,rem,key,selItem,rows.map(t=>t.id));
       $("#dMsg").scrollIntoView({behavior:"smooth",block:"center"});
     };
   }
-  async function finish(batch,name,un,reason,key,selItem){
+  async function finish(batch,name,rem,key,selItem,given){
     $("#dDone")&&($("#dDone").disabled=true);
     try{
       await loadQ();
       const fresh=await DB.getLogs(date,date), prior=fresh.find(l=>l.batch===batch);
       if(prior){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(prior.by)} on another phone. Nothing more to do.</div>`;return}
-      const tickedIds=[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr);
       const dd=duty();
       if(selItem){await DB.setDaily(date,{item:selItem,itemBy:user?.email||name});if(selItem!==item)await audit("item",`Item for ${dmy(date)} changed from ${item} to ${selItem} at distribution (${batch})`)}
-      await audit("distribution",`Distribution completed: ${batch}${selItem?" – "+selItem:""}${un.length?` (not ticked: ${un.map(trName).join(", ")}${reason?` – ${reason}`:""})`:""}`);
-      await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||"",by:name,at:new Date().toISOString(),ticked:tickedIds,notTicked:un,reason,outOfTurn:!!(dd&&dd.code!==batch)});
+      await audit("distribution",`Distribution completed: ${batch}${selItem?" – "+selItem:""}${Object.keys(rem).length?` (remarks: ${Object.entries(rem).map(([k,v])=>k+": "+v).join("; ")})`:""}`);
+      await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||"",by:name,at:new Date().toISOString(),trades:given,remarks:rem,outOfTurn:!!(dd&&dd.code!==batch)});
       Q.order=[...Q.order.filter(c=>c!==batch),batch]; Q.lastDone=date; await DB.saveQueue(Q);
       ls.set("nut_last",{...ls.get("nut_last",{}),name}); try{localStorage.removeItem(key)}catch{}
       await updateNotice(); renderTabs(); await vDist();
@@ -948,8 +951,8 @@ async function vReports(){
         b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows)}</div>`;
       }else{
         const logs=(await DB.getLogs(a,z)).sort((x,y)=>(x.at||"").localeCompare(y.at||""));
-        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),...(ITEMON()?[l.item||""]:[]),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),(l.notTicked||[]).map(trName).join(", ")||"–",l.reason||"",l.outOfTurn?"yes":""]);
-        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
+        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),...(ITEMON()?[l.item||""]:[]),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),distRem(l)||"–",l.outOfTurn?"yes":""]);
+        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Completed by","Time","Remarks","Out of turn"],rows)}</div>`;
       }
     }
   }
@@ -975,8 +978,8 @@ const GUIDE_USER=[
  ["🚚 Distribution duty",`<ol><li>നിങ്ങളുടെ batch-ന് ഇന്ന് distribution duty ആണെങ്കിൽ app-ൽ 🔔 notice-ഉം popup-ഉം വരും.</li>
    <li><b>Distribution</b> tab തുറക്കുക – ഇന്നത്തെ duty trade/batch തനിയെ തിരഞ്ഞെടുത്തിരിക്കും.</li>
    <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
-   <li>ഓരോ trade-നും കൊടുക്കുമ്പോൾ checklist-ൽ ✔ tick ചെയ്യുക. പിന്നീട് <b>Complete distribution</b> → <b>Yes, complete</b>.</li>
-   <li>Tick ചെയ്യാത്ത trade ഉണ്ടെങ്കിൽ കാരണം എഴുതി <b>GO</b> എന്ന് type ചെയ്ത് complete ചെയ്യാം.</li></ol>`],
+   <li>വിതരണം കഴിഞ്ഞാൽ <b>✔ Completed distribution</b> → <b>Yes, complete</b>.</li>
+   <li>ഏതെങ്കിലും trade-ന് entry ചെയ്തതിൽ നിന്ന് വ്യത്യാസമുണ്ടെങ്കിൽ മാത്രം (ഉദാ: കുറച്ചു പേർ ഇല്ലായിരുന്നു) താഴെ <b>📝 Remarks +</b> തുറന്ന് ആ trade-ന് നേരെ remark എഴുതുക.</li></ol>`],
  ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, Today's Entry-യിലെ <b>More options → Shift status</b>-ലും കാണാം.</p>`],
  ["🔔 Phone notification reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Phone notification reminder +</b> അമർത്തുക.</li>
    <li>Reminder വേണ്ട സമയം (07:30 മുതൽ cut-off-ന് മുമ്പ്) നൽകി <b>Turn on reminders</b> → ഫോൺ ചോദിക്കുമ്പോൾ <b>Allow</b>.</li>
@@ -1146,8 +1149,8 @@ async function vSettings(){
         head=["Type","Trade","Shift","From","To","Remark","Set by","Saved at"];
         rows=(await DB.getPeriods(f,t)).sort((a,b)=>a.from.localeCompare(b.from)).map(p=>[KIND[p.kind],trName(p.trade),p.shift,dmy(p.from),dmy(p.to),p.note||"",p.byEmail||p.by||"",p.at?new Date(p.at).toLocaleString():""]);
       }else if(k==="dist"){
-        head=["Date","Batch","Trade","Item","Completed by","Time","Not distributed","Reason","Out of turn"];
-        rows=(await DB.getLogs(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>[dmy(l.date),l.batch,trName(l.trade),l.item||"",l.by||"",l.at?new Date(l.at).toLocaleTimeString():"",(l.notTicked||[]).map(trName).join(", "),l.reason||"",l.outOfTurn?"yes":""]);
+        head=["Date","Batch","Trade","Item","Completed by","Time","Remarks","Out of turn"];
+        rows=(await DB.getLogs(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>[dmy(l.date),l.batch,trName(l.trade),l.item||"",l.by||"",l.at?new Date(l.at).toLocaleTimeString():"",distRem(l),l.outOfTurn?"yes":""]);
       }else{
         head=["When","Who (Gmail)","Type","What"];
         rows=(await DB.getAudit(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(x=>[x.at?new Date(x.at).toLocaleString():"",x.by,x.type,x.detail]);
