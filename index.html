@@ -269,7 +269,7 @@ async function initDB(){
 /* ------------------------- state ------------------------- */
 let S=null, TRADES=[], tab="entry";
 const parseTrades=t=>t.split("\n").map(x=>x.trim()).filter(Boolean).map(x=>{const[i,...n]=x.split("|");return {id:i.trim(),name:(n.join("|")||i).trim()}});
-const cutoff=(s,shift)=>shift==="1"?s.cutoff1:s.cutoff2;
+const cutoff=(s,shift,d)=>shift==="1"&&GEN(d||today())?s.cutoff2:(shift==="1"?s.cutoff1:s.cutoff2);   // General shift day: shift 1 closes with shift 2
 const isAdmin=()=>officeView;   // every approved staff member has the full office facilities
 const eid=(date,shift,trade)=>`${date}_${shift}_${trade}`.replace(/[\/\s]/g,"-");
 const T={};   // tables for CSV
@@ -296,8 +296,9 @@ const WDAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturd
 const ITEMON=()=>!!(S.rot&&S.rot.on&&S.rot.order&&S.rot.order.length);
 /* holiday name for a date, or undefined on a working day. Saturdays/Sundays are holidays by default unless marked as a working day. */
 const wkOff=d=>{const w=new Date(d+"T00:00:00").getDay(),o=S.weekendOff||{};return (w===6&&o.sat!==false)||(w===0&&o.sun!==false)};
-const HOL=d=>{const H=S.holidays||{};if(H[d]!==undefined)return H[d];if((S.workdays||{})[d])return undefined;return wkOff(d)?WDAYS[new Date(d+"T00:00:00").getDay()]:undefined};
-const holBanner=d=>HOL(d)!==undefined?`<div class="msg info" style="font-size:16px">🎉 <b>${dmy(d)} is a holiday</b>${HOL(d)?" – "+esc(HOL(d)):""}. No attendance entry is needed.</div>`:"";
+const GEN=d=>(S?.general||{})[d]!==undefined;
+const HOL=d=>{const H=S.holidays||{};if(H[d]!==undefined)return H[d];if(GEN(d)||(S.workdays||{})[d])return undefined;return wkOff(d)?WDAYS[new Date(d+"T00:00:00").getDay()]:undefined};
+const holBanner=d=>GEN(d)?`<div class="msg info ml" style="font-size:16px;background:#dbeafe;border-color:#93c5fd">📢 <b>${dmy(d)} is a General shift day</b>${S.general[d]?" – "+esc(S.general[d]):""}. All trades enter by <b>${S.cutoff2}</b> (Shift 1 and Shift 2 entered separately as usual).</div>`:HOL(d)!==undefined?`<div class="msg info" style="font-size:16px">🎉 <b>${dmy(d)} is a holiday</b>${HOL(d)?" – "+esc(HOL(d)):""}. No attendance entry is needed.</div>`:"";
 /* item for a date, from the recorded day items (daily docs). Returns "" when rotation is off. */
 function rotItemFrom(date,dailyList){
   if(!ITEMON())return "";
@@ -344,6 +345,11 @@ function printArea(html){
   const done=()=>{document.body.classList.remove("pa");pa.innerHTML=""; window.removeEventListener("afterprint",done)};
   window.addEventListener("afterprint",done); try{window.print()}catch(e){done()} setTimeout(done,60000);
 }
+function slipGenText(date,sm){return `ന്യൂട്രീഷൻ – ${dmy(date)}\nജനറൽ ഷിഫ്റ്റ്\n${SHML[1]}: ${sm[1].n}\n${SHML[2]}: ${sm[2].n}\nആകെ കുട്ടികൾ: ${sm.n}`}
+const slipGenBox=(date,sm)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐടിഐ ധനുവച്ചപുരം</div><div class="t2">ന്യൂട്രീഷൻ</div>
+  <div class="dt">${dmy(date)}</div><div class="sh">ജനറൽ ഷിഫ്റ്റ്</div>
+  <div class="lbl" style="font-size:22px">${SHML[1]}: ${sm[1].n} &nbsp;·&nbsp; ${SHML[2]}: ${sm[2].n}</div>
+  <div class="lbl">ആകെ കുട്ടികൾ</div><div class="big">${sm.n}</div><div class="sg">സ്വീകരിച്ചത് (ഒപ്പ്): ____________</div></div>`;
 const slipBox=(date,sm,sh)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐടിഐ ധനുവച്ചപുരം</div><div class="t2">ന്യൂട്രീഷൻ</div>
   <div class="dt">${dmy(date)}</div><div class="sh">${SHML[sh]}</div><div class="lbl">ആകെ കുട്ടികൾ</div><div class="big">${sm[sh].n}</div>
   <div class="sg">സ്വീകരിച്ചത് (ഒപ്പ്): ____________</div></div>`;
@@ -420,7 +426,7 @@ async function audit(type,detail,extra={}){
 const distRem=l=>{const m=l.remarks||{};const a=Object.entries(m).filter(([,v])=>v).sort(([x],[y])=>(x==="_common"?-1:y==="_common"?1:0)).map(([k,v])=>`${k==="_common"?"General":k}: ${v}`);
   if((l.notTicked||[]).length)a.push("not ticked: "+l.notTicked.map(trName).join(", ")+(l.reason?" – "+l.reason:""));return a.join("; ")};
 const staffOf=tr=>String(S.staffNames||"").split("\n").map(l=>l.split("|")).filter(p=>p.length>1&&p[0].trim().toUpperCase()===String(tr).toUpperCase()).map(p=>p.slice(1).join("|").trim()).filter(Boolean);
-const defShift=()=>nowHM()<"09:50"?"1":"2";
+const defShift=()=>{const l=ls.get("nut_last",{}).shift;if(GEN(today())&&["1","2"].includes(l))return l;return nowHM()<"09:50"?"1":"2"};   // General shift day: the shift this phone last used
 const KIND={ojt:"OJT",holiday:"On Holiday",other:"Remark"};
 const autoLbl=e=>e.kind==="other"?e.remarks:KIND[e.kind];
 const whoTxt=e=>e?(e.auto?`auto – ${KIND[e.kind]} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
@@ -904,6 +910,13 @@ async function vDash(){
         <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div>${sm.item?`<div>Item<b>${esc(sm.item)}</b></div>`:""}</div>
         ${(()=>{const pend=TRADES.filter(t=>!ents.some(x=>x.trade===t.id&&x.shift===sh));return pend.length?`<div class="msg err noprint"><b>Not entered yet (${pend.length}):</b> ${pend.map(t=>esc(t.name)).join(", ")}</div>`:`<div class="msg ok noprint">✔ All trades have entered shift ${sh}.</div>`})()}
         ${tbl("dash"+sh,["Trade","Trainees","Milk (L)","Remarks"],rows,{num:[1,2]})}</div>`};
+    const sendGen=()=>{
+      const st=slipGenText(date,sm), pend=2*TRADES.length-sm[1].subs-sm[2].subs, none=sm.n===0;
+      const btn=`display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none`;
+      return `<div class="card" style="background:#dbeafe;margin-bottom:10px"><h2 style="font-size:16px">General shift – ജനറൽ ഷിഫ്റ്റ് · <b>${sm.n}</b> trainees</h2>
+        <pre style="background:#fff;padding:10px;border-radius:8px;white-space:pre-wrap;margin:0 0 8px" class="ml">${esc(st)}</pre>
+        ${pend>0&&!none?`<div class="msg err noprint">⚠ ${pend} shift entr${pend>1?"ies are":"y is"} not made yet – the total may rise.</div>`:""}
+        ${none?`<div class="msg err noprint">No entries yet – nothing to send.</div>`:`<p class="noprint" style="margin:0"><a href="https://wa.me/${esc(phoneFor("1"))}?text=${encodeURIComponent(st)}" target="_blank" rel="noopener" data-wa="g" style="${btn}">📲 Send on WhatsApp</a> <button class="sec" data-cps="g">Copy</button> <button class="sec" data-prs="g">🖨 Print slip</button></p>`}</div>`};
     const send=sh=>{
       const st=slipShiftText(date,sm,sh), pend=TRADES.length-sm[sh].subs, none=sm[sh].n===0;
       const btn=`display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none`;
@@ -912,8 +925,11 @@ async function vDash(){
         ${pend>0&&!none?`<div class="msg err noprint">⚠ ${pend} trade(s) have not entered Shift ${sh} yet – the total may rise.</div>`:""}
         ${none?`<div class="msg err noprint">No Shift ${sh} entries yet – nothing to send.</div>`:`<p class="noprint" style="margin:0"><a href="https://wa.me/${esc(phoneFor(sh))}?text=${encodeURIComponent(st)}" target="_blank" rel="noopener" data-wa="${sh}" style="${btn}">📲 Send Shift ${sh} on WhatsApp</a> <button class="sec" data-cps="${sh}">Copy</button> <button class="sec" data-prs="${sh}">🖨 Print slip</button></p>`}</div>`};
     $("#dBody").innerHTML=`
-      <div class="card"><h2>📦 Send to supplier – ${dmy(date)}</h2><p class="muted">Each shift is sent separately (Malayalam message, total trainees only).</p>${send("1")}${send("2")}</div>
+      <div class="card"><h2>📦 Send to supplier – ${dmy(date)}</h2>${GEN(date)?`<p class="muted">📢 General shift day – both shifts are sent together in one message.</p>${sendGen()}`:`<p class="muted">Each shift is sent separately (Malayalam message, total trainees only).</p>${send("1")}${send("2")}`}</div>
       ${sec("1")}${sec("2")}`;
+    {const cp=document.querySelector('[data-cps="g"]'),pr=document.querySelector('[data-prs="g"]');
+      if(cp)cp.onclick=()=>navigator.clipboard?.writeText(slipGenText(date,sm)).then(()=>(cp.textContent="Copied ✔"));
+      if(pr)pr.onclick=()=>printArea(slipGenBox(date,sm));}
     ["1","2"].forEach(sh=>{
       const cp=document.querySelector(`[data-cps="${sh}"]`), pr=document.querySelector(`[data-prs="${sh}"]`);
       if(cp)cp.onclick=()=>navigator.clipboard?.writeText(slipShiftText(date,sm,sh)).then(()=>(cp.textContent="Copied ✔"));
@@ -967,14 +983,14 @@ async function vReports(){
         const rows=TRADES.map(t=>{const x=es.find(e=>e.trade===t.id&&e.shift==="1"),c=es.find(e=>e.trade===t.id&&e.shift==="2");
           const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),whoTxt(x),whoTxt(c),[x?.remarks&&"S1: "+x.remarks,c?.remarks&&"S2: "+c.remarks].filter(Boolean).join("; ")]});
         rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),"","",""]});
-        return `<div class="card"><h2>Daily report – ${dmy(v)}${sm.item?` (${esc(sm.item)})`:""}</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)","Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5],sl:true})}</div>`};
+        return `<div class="card"><h2>Daily report – ${dmy(v)}${GEN(v)?" (General shift)":""}${sm.item?` (${esc(sm.item)})`:""}</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)","Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5],sl:true})}</div>`};
       b.innerHTML=`<p class="muted">Report for ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
     }else{
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
       const days=[...new Set(ents.filter(e=>!e.auto).map(e=>e.date))].sort();
       if(k==="monthly"){
         let tn=0,tm=0; const on=ITEMON(), byItem={};
-        const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;if(s.item)byItem[s.item]=(byItem[s.item]||0)+1;return [dmy(d),s[1].n,s[2].n,s.n,fmt(s.milk),...(on?[s.item]:[])]});
+        const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;if(s.item)byItem[s.item]=(byItem[s.item]||0)+1;return [dmy(d)+(GEN(d)?" (General shift)":""),s[1].n,s[2].n,s.n,fmt(s.milk),...(on?[s.item]:[])]});
         rows.push({_tot:1,c:["TOTAL ("+days.length+" days)","","",tn,fmt(tm),...(on?[Object.entries(byItem).map(([i,q])=>`${i} ${q} day${q>1?"s":""}`).join(", ")]:[])]});
         b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)",...(on?["Item"]:[])],rows,{num:[1,2,3,4],sl:true})}</div>`;
       }else if(k==="trade"){
@@ -1027,7 +1043,8 @@ const GUIDE_USER=[
    <li>ഇന്നത്തേക്കുള്ള remark: ആദ്യം എണ്ണം Submit ചെയ്യുക. പിന്നീട് ബട്ടൺ ഒന്നും തിരഞ്ഞെടുക്കാതെ box-ൽ type ചെയ്ത് <b>Save remark</b>.</li>
    <li>Batch കുറച്ചു ദിവസം <b>OJT</b>-ലോ <b>On Holiday</b>-ലോ ആണെങ്കിൽ ആ ബട്ടൺ അമർത്തി <b>From – To</b> തീയതി നൽകി Save ചെയ്യുക. മറ്റ് കാരണങ്ങൾക്ക് <b>Specify</b> അമർത്തി കാരണം type ചെയ്യുക.</li>
    <li>ആ ദിവസങ്ങളിൽ entry വേണ്ട – report-ൽ remark തനിയെ വരും. Batch നേരത്തെ തിരിച്ചെത്തിയാൽ list-ൽ നിന്ന് <b>Delete</b> ചെയ്യുക.</li></ol>`],
- ["🎉 അവധി ദിവസങ്ങൾ",`<p><b>ശനി, ഞായർ</b>, office mark ചെയ്ത അവധികൾ എന്നീ ദിവസങ്ങളിൽ entry വേണ്ട. App-ൽ “Holiday – no entry needed” എന്ന് കാണിക്കും.</p>`],
+ ["🎉 അവധി ദിവസങ്ങൾ",`<p><b>ശനി, ഞായർ</b>, office mark ചെയ്ത അവധികൾ എന്നീ ദിവസങ്ങളിൽ entry വേണ്ട. App-ൽ “Holiday – no entry needed” എന്ന് കാണിക്കും.</p>
+   <p>📢 <b>General shift day</b>: രണ്ട് shift-ലെയും കുട്ടികൾ 2nd shift സമയത്ത് വരുന്ന ദിവസം. പതിവുപോലെ നിങ്ങളുടെ shift തിരഞ്ഞെടുത്ത് entry ചെയ്യുക – Shift 1-നും 2nd shift-ന്റെ അവസാന സമയം വരെ entry ചെയ്യാം.</p>`],
  ["🚚 Distribution duty",`<ol><li>നിങ്ങളുടെ batch-ന് ഇന്ന് distribution duty ആണെങ്കിൽ app-ൽ 🔔 notice-ഉം popup-ഉം വരും.</li>
    <li><b>Distribution</b> tab തുറക്കുക – ഇന്നത്തെ duty trade/batch തനിയെ തിരഞ്ഞെടുത്തിരിക്കും.</li>
    <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
@@ -1054,6 +1071,7 @@ const GUIDE_ADMIN=[
    <li>Date-wise summary, Trade-wise, Missing &amp; late, Audit log (ആര് എന്ത് മാറ്റി), Distribution history. <b>⬇ Download Excel/CSV</b>.</li></ul>`],
  ["⚙ Settings",`<ul><li>Milk per trainee, Shift 1 / Shift 2 <b>cut-off</b> സമയം, supplier WhatsApp number, trade list – മാറ്റിയ ശേഷം <b>Save settings</b>.</li>
    <li><b>Item rotation</b>: On/Off, item-കളുടെ ക്രമം (↑ ↓), തുടങ്ങുന്ന തീയതി. Off ആണെങ്കിൽ item എവിടെയും കാണിക്കില്ല.</li>
+   <li><b>📢 General shift day</b>: രണ്ട് shift-ഉം 2nd shift സമയത്ത് വരുന്ന ദിവസം calendar-ൽ തിരഞ്ഞെടുത്ത് <b>Mark as General shift day</b>. അന്ന് Shift 1 entry-യും 2nd shift cut-off വരെ ചെയ്യാം; supplier-ന് ഒരൊറ്റ message.</li>
    <li><b>Holiday calendar</b>: ശനി/ഞായർ default അവധി. പല തീയതികൾ ഒന്നിച്ച് tap ചെയ്ത് <b>Mark as holiday</b>. ശനിയാഴ്ച പ്രവൃത്തി ദിവസമാക്കാൻ ആ തീയതി തിരഞ്ഞെടുത്ത് <b>Make working day</b>.</li>
    <li><b>Phones with reminders</b> – reminder ഓൺ ചെയ്ത ഫോണുകളുടെ list.</li>
    <li><b>💾 Backup</b> – എല്ലാ മാസവും Attendance, Periods, Distribution, Audit file-കൾ download ചെയ്ത് സൂക്ഷിക്കുക.</li></ul>`],
@@ -1130,10 +1148,10 @@ async function vSettings(){
   let hm=today().slice(0,7), hSel=new Set();
   const saveHol=async(msg)=>{await DB.saveSettings({...stored(S)});await audit("settings",msg);drawH()};
   const drawH=()=>{
-    const [y,m]=hm.split("-").map(Number), first=new Date(y,m-1,1), days=new Date(y,m,0).getDate(), H=S.holidays||{}, W=S.workdays||{};
+    const [y,m]=hm.split("-").map(Number), first=new Date(y,m-1,1), days=new Date(y,m,0).getDate(), H=S.holidays||{}, W=S.workdays||{}, Gd=S.general||{};
     let cells="";for(let i=0;i<first.getDay();i++)cells+="<td></td>";
-    for(let d=1;d<=days;d++){const ds=`${hm}-${String(d).padStart(2,"0")}`, h=H[ds]!==undefined, wk=!h&&HOL(ds)!==undefined, wd=!!W[ds];
-      cells+=`<td data-hd="${ds}" style="text-align:center;cursor:pointer;padding:8px 0;border-radius:8px;${h?"background:var(--r);color:#fff;font-weight:700":wk?"background:#f6d5d1;color:#8a1f14":wd?"background:var(--g2);color:var(--g);font-weight:700":""}${ds===today()?";outline:2px solid var(--g)":""}${hSel.has(ds)?";box-shadow:inset 0 0 0 3px var(--o);font-weight:700":""}">${d}</td>`;
+    for(let d=1;d<=days;d++){const ds=`${hm}-${String(d).padStart(2,"0")}`, h=H[ds]!==undefined, gd=!h&&Gd[ds]!==undefined, wk=!h&&HOL(ds)!==undefined, wd=!!W[ds];
+      cells+=`<td data-hd="${ds}" style="text-align:center;cursor:pointer;padding:8px 0;border-radius:8px;${h?"background:var(--r);color:#fff;font-weight:700":gd?"background:#2563eb;color:#fff;font-weight:700":wk?"background:#f6d5d1;color:#8a1f14":wd?"background:var(--g2);color:var(--g);font-weight:700":""}${ds===today()?";outline:2px solid var(--g)":""}${hSel.has(ds)?";box-shadow:inset 0 0 0 3px var(--o);font-weight:700":""}">${d}</td>`;
       if((first.getDay()+d)%7===0)cells+="</tr><tr>"}
     $("#hCal").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0"><button class="sec sm" id="hPrev">◀</button><b>${first.toLocaleString("en-IN",{month:"long",year:"numeric"})}</b><button class="sec sm" id="hNext">▶</button></div>
       <table style="width:100%;table-layout:fixed"><thead><tr>${["S","M","T","W","T","F","S"].map(x=>`<th style="text-align:center">${x}</th>`).join("")}</tr></thead><tbody><tr>${cells}</tr></tbody></table>`;
@@ -1141,7 +1159,8 @@ async function vSettings(){
     $("#hNext").onclick=()=>{const d=new Date(y,m,1);hm=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;drawH()};
     document.querySelectorAll("[data-hd]").forEach(c=>c.onclick=()=>{const d=c.dataset.hd;hSel.has(d)?hSel.delete(d):hSel.add(d);drawH()});
     const sel=[...hSel].sort(), toDel=sel.filter(d=>H[d]!==undefined), toWork=sel.filter(d=>H[d]===undefined&&HOL(d)!==undefined),
-      toUnwork=sel.filter(d=>W[d]&&wkOff(d)), toAdd=sel.filter(d=>HOL(d)===undefined&&!(W[d]&&wkOff(d)));
+      toUnwork=sel.filter(d=>W[d]&&wkOff(d)&&Gd[d]===undefined), toAdd=sel.filter(d=>HOL(d)===undefined&&!(W[d]&&wkOff(d))),
+      toGen=sel.filter(d=>H[d]===undefined&&Gd[d]===undefined), toUngen=sel.filter(d=>Gd[d]!==undefined);
     if(!sel.length)$("#hEdit").innerHTML=`<p class="muted" style="margin:6px 0">Tap one or more dates to select them (tap again to unselect), then mark them together.</p>`;
     else{
       const L=x=>x.map(d=>`${dmy(d).slice(0,5)} ${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)}`).join(", ");
@@ -1150,22 +1169,29 @@ async function vSettings(){
         ${toDel.length?`<p>${toAdd.length?`Already holidays: ${L(toDel)}<br>`:""}<button class="warn" id="hDel">Remove ${toDel.length} holiday${toDel.length>1?"s":""}</button></p>`:""}
         ${toWork.length?`<p>Saturday/Sunday holidays: ${L(toWork)}<br><button class="sec" id="hWork">Make ${toWork.length} a working day${toWork.length>1?"s":""}</button></p>`:""}
         ${toUnwork.length?`<p>Working Saturdays/Sundays: ${L(toUnwork)}<br><button class="sec" id="hUnwork">Make ${toUnwork.length} a holiday again</button></p>`:""}
+        ${toGen.length?`<p><button class="sec" id="hGen" style="border-color:#2563eb;color:#1d4ed8">📢 Mark ${toGen.length} as General shift day${toGen.length>1?"s":""}</button><br><span class="muted" style="font-size:12px">Both shifts come at 2nd-shift timing: Shift 1 entry stays open until ${S.cutoff2}, supplier gets one combined message.</span></p>`:""}
+        ${toUngen.length?`<p>General shift days: ${L(toUngen)}<br><button class="sec" id="hUngen">Cancel ${toUngen.length} General shift day${toUngen.length>1?"s":""}</button></p>`:""}
         <p><button class="sec sm" id="hX">Clear selection</button></p></div>`;
+      if(toGen.length)$("#hGen").onclick=async()=>{S.general={...Gd};toGen.forEach(d=>S.general[d]="");hSel.clear();
+        await saveHol(`General shift day(s) marked (${toGen.length}): ${toGen.map(dmy).join(", ")}`)};
+      if(toUngen.length)$("#hUngen").onclick=async()=>{S.general={...Gd};toUngen.forEach(d=>delete S.general[d]);hSel.clear();
+        await saveHol(`General shift day(s) cancelled (${toUngen.length}): ${toUngen.map(dmy).join(", ")}`)};
       if(toWork.length)$("#hWork").onclick=async()=>{S.workdays={...W};toWork.forEach(d=>S.workdays[d]=true);hSel.clear();
         await saveHol(`Working day(s) set (${toWork.length}): ${toWork.map(dmy).join(", ")}`)};
       if(toUnwork.length)$("#hUnwork").onclick=async()=>{S.workdays={...W};toUnwork.forEach(d=>delete S.workdays[d]);hSel.clear();
         await saveHol(`Working day(s) cancelled (${toUnwork.length}): ${toUnwork.map(dmy).join(", ")}`)};
       $("#hX").onclick=()=>{hSel.clear();drawH()};
-      if(toAdd.length)$("#hAdd").onclick=async()=>{const nm=$("#hName").value.trim();S.holidays={...(S.holidays||{})};toAdd.forEach(d=>{S.holidays[d]=nm;if(S.workdays)delete S.workdays[d]});hSel.clear();
+      if(toAdd.length)$("#hAdd").onclick=async()=>{const nm=$("#hName").value.trim();S.holidays={...(S.holidays||{})};toAdd.forEach(d=>{S.holidays[d]=nm;if(S.workdays)delete S.workdays[d];if(S.general)delete S.general[d]});hSel.clear();
         await saveHol(`Holidays marked (${toAdd.length}): ${toAdd.map(dmy).join(", ")}${nm?" – "+nm:""}`)};
       if(toDel.length)$("#hDel").onclick=async()=>{S.holidays={...(S.holidays||{})};toDel.forEach(d=>delete S.holidays[d]);hSel.clear();
         await saveHol(`Holidays removed (${toDel.length}): ${toDel.map(dmy).join(", ")}`)};
     }
     const up=Object.entries(H).filter(([d])=>d>=today()).sort();
-    const wu=Object.keys(W).filter(d=>d>=today()&&wkOff(d)).sort();
+    const wu=Object.keys(W).filter(d=>d>=today()&&wkOff(d)&&Gd[d]===undefined).sort(), gu=Object.keys(Gd).filter(d=>d>=today()).sort();
     $("#hList").innerHTML=(up.length?`<p style="margin:10px 0 4px"><b>Upcoming holidays</b> <span class="muted">(besides ${[S.weekendOff.sat!==false&&"Saturdays",S.weekendOff.sun!==false&&"Sundays"].filter(Boolean).join(" & ")||"weekends"})</span></p>`+up.map(([d,n])=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})${n?" – "+esc(n):""}</div>`).join(""):`<p class="muted">No other upcoming holidays marked.</p>`)
+      +(gu.length?`<p style="margin:10px 0 4px"><b>📢 Upcoming General shift days</b></p>`+gu.map(d=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})</div>`).join(""):"")
       +(wu.length?`<p style="margin:10px 0 4px"><b>Working Saturdays / Sundays</b></p>`+wu.map(d=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})</div>`).join(""):"")
-      +`<p class="muted" style="font-size:12px">Colours: <span style="background:var(--r);color:#fff;padding:0 5px;border-radius:4px">holiday</span> <span style="background:#f6d5d1;color:#8a1f14;padding:0 5px;border-radius:4px">Sat/Sun holiday</span> <span style="background:var(--g2);color:var(--g);padding:0 5px;border-radius:4px">working Sat/Sun</span></p>`;
+      +`<p class="muted" style="font-size:12px">Colours: <span style="background:var(--r);color:#fff;padding:0 5px;border-radius:4px">holiday</span> <span style="background:#f6d5d1;color:#8a1f14;padding:0 5px;border-radius:4px">Sat/Sun holiday</span> <span style="background:var(--g2);color:var(--g);padding:0 5px;border-radius:4px">working Sat/Sun</span> <span style="background:#2563eb;color:#fff;padding:0 5px;border-radius:4px">General shift</span></p>`;
   };
   drawH();
   /* simplified look: holiday calendar on top and open; every other group collapsed (tap the heading to open) */
@@ -1273,7 +1299,7 @@ function setRoleBtn(){
 async function start(){
   S=await DB.getSettings();
   if(!S.rot){const old=S.menu?[...new Set(Object.values(S.menu).map(x=>x.item).filter(Boolean))]:[];S.rot={on:true,order:old.length?old:["Bread","Egg","Banana"],start:today()}}   // first run after the update
-  S.holidays=S.holidays||{}; S.workdays=S.workdays||{}; S.weekendOff=S.weekendOff||{sat:true,sun:true};
+  S.holidays=S.holidays||{}; S.general=S.general||{}; S.workdays=S.workdays||{}; S.weekendOff=S.weekendOff||{sat:true,sun:true};
   S.trades=S.trades.split("\n").map(l=>{const i=l.indexOf("|");const k=l.slice(0,i).trim();return LEGACY[k]?LEGACY[k]+l.slice(i):l}).join("\n"); TRADES=parseTrades(S.trades);
   $("#login").classList.add("hide"); $("#app").classList.remove("hide");
   $("#who").textContent=(user?.email||"")+(DEMO?"":` · ${isAdminUser?"Office":isStaffUser?"Approved staff":"Instructor"}`);
