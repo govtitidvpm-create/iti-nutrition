@@ -82,11 +82,17 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 .modalbox h3{margin:0 0 8px;font-size:20px}
 @page{margin:10mm}
 #printArea{display:none}
-.prep{color:#000;font-family:Arial,sans-serif;font-size:11px}.prep .prh{text-align:center;font-weight:700;font-size:15px;margin-bottom:10px}.prep .prh span{font-size:13px;font-weight:600}
-.prep .card{border:0!important;box-shadow:none!important;padding:0!important;margin:0 0 12px!important;background:none!important}.prep h2{font-size:13px;margin:8px 0 6px}
-.prep .scroll{overflow:visible!important;max-height:none!important}.prep table{width:100%;border-collapse:collapse;font-size:10.5px}
-.prep th,.prep td{border:1px solid #000!important;padding:3px 5px;background:none!important;color:#000!important}.prep tr{page-break-inside:avoid}
-.prep .pill{background:none!important;color:#000!important;padding:0;border:0}.prep .prf{margin-top:12px;font-size:9px;text-align:right}
+td.slno,th.slno{text-align:center;width:52px}
+.prep{color:#000;font-family:Arial,Helvetica,sans-serif;font-size:11px}
+.prep *{background:none!important;color:#000!important;box-shadow:none!important}
+.prep .prh{text-align:center;font-weight:700;font-size:15px;margin-bottom:12px;text-transform:uppercase}.prep .prh span{display:block;font-size:13px;font-weight:700;text-transform:none;margin-top:3px}
+.prep .card{border:0!important;padding:0!important;margin:0 0 14px!important}.prep h2{font-size:12.5px;margin:10px 0 6px;font-weight:700}
+.prep .scroll{overflow:visible!important;max-height:none!important}
+.prep{padding:0 3px 0 1px}.prep table{width:100%;border-collapse:separate;border-spacing:0;border-top:1px solid #000!important;border-left:1px solid #000!important;font-size:10.5px;table-layout:auto}
+.prep th,.prep td{border:0!important;border-right:1px solid #000!important;border-bottom:1px solid #000!important;padding:4px 6px;vertical-align:middle}
+.prep th{font-weight:700;text-align:center}.prep td.n{text-align:right}.prep td.slno{text-align:center}
+.prep tr.tot td{font-weight:700}.prep tr{page-break-inside:avoid}.prep thead{display:table-header-group}
+.prep .pill{padding:0!important;border:0!important;font-weight:400}.prep .prf{margin-top:14px;font-size:9px;text-align:right}
 .moresep{display:flex;align-items:center;gap:10px;margin:26px 4px 10px;color:var(--m);font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .moresep:before,.moresep:after{content:"";flex:1;border-top:1px dashed #cbd5e1}
 .moregrp{padding:4px 14px}.tgrow{border-bottom:1px solid var(--l)}.tgrow:last-child{border-bottom:0}
@@ -268,9 +274,11 @@ const isAdmin=()=>officeView;   // every approved staff member has the full offi
 const eid=(date,shift,trade)=>`${date}_${shift}_${trade}`.replace(/[\/\s]/g,"-");
 const T={};   // tables for CSV
 function tbl(id,head,rows,opts={}){
+  if(opts.sl){let n=0;head=["Sl No",...head];rows=rows.map(r=>r._tot?{...r,c:["",...r.c]}:[++n,...(r.c||r)]);opts={...opts,num:(opts.num||[]).map(i=>i+1),sl:false,c0:true}}
   T[id]={head,rows};
-  const h=head.map((x,i)=>`<th class="${opts.num?.includes(i)?"n":""}">${esc(x)}</th>`).join("");
-  const b=rows.map(r=>`<tr class="${r._tot?"tot":""}">${(r.c||r).map((c,i)=>`<td class="${opts.num?.includes(i)?"n":""}">${c?.html??esc(c)}</td>`).join("")}</tr>`).join("");
+  const cl=i=>opts.num?.includes(i)?"n":(opts.c0&&i===0?"slno":"");
+  const h=head.map((x,i)=>`<th class="${cl(i)}">${esc(x)}</th>`).join("");
+  const b=rows.map(r=>`<tr class="${r._tot?"tot":""}">${(r.c||r).map((c,i)=>`<td class="${cl(i)}">${c?.html??esc(c)}</td>`).join("")}</tr>`).join("");
   return `<div class="scroll"><table><thead><tr>${h}</tr></thead><tbody>${b||`<tr><td colspan="${head.length}" class="muted">No data</td></tr>`}</tbody></table></div>
   ${isAdmin()?`<p class="noprint"><button class="sec sm" data-csv="${id}">⬇ Download Excel/CSV</button></p>`:""}`;
 }
@@ -961,7 +969,7 @@ async function vReports(){
         const rows=TRADES.map(t=>{const x=es.find(e=>e.trade===t.id&&e.shift==="1"),c=es.find(e=>e.trade===t.id&&e.shift==="2");
           const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),whoTxt(x),whoTxt(c),[x?.remarks&&"S1: "+x.remarks,c?.remarks&&"S2: "+c.remarks].filter(Boolean).join("; ")]});
         rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),"","",""]});
-        return `<div class="card"><h2>Daily report – ${dmy(v)}${sm.item?` (${esc(sm.item)})`:""}</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)","Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5]})}</div>`};
+        return `<div class="card"><h2>Daily report – ${dmy(v)}${sm.item?` (${esc(sm.item)})`:""}</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)","Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5],sl:true})}</div>`};
       b.innerHTML=`<p class="muted">Report for ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
     }else{
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
@@ -970,11 +978,11 @@ async function vReports(){
         let tn=0,tm=0; const on=ITEMON(), byItem={};
         const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;if(s.item)byItem[s.item]=(byItem[s.item]||0)+1;return [dmy(d),s[1].n,s[2].n,s.n,fmt(s.milk),...(on?[s.item]:[])]});
         rows.push({_tot:1,c:["TOTAL ("+days.length+" days)","","",tn,fmt(tm),...(on?[Object.entries(byItem).map(([i,q])=>`${i} ${q} day${q>1?"s":""}`).join(", ")]:[])]});
-        b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)",...(on?["Item"]:[])],rows,{num:[1,2,3,4]})}</div>`;
+        b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)",...(on?["Item"]:[])],rows,{num:[1,2,3,4],sl:true})}</div>`;
       }else if(k==="trade"){
         const rows=TRADES.map(t=>{const es=ents.filter(e=>e.trade===t.id&&!e.auto), offd=new Set(ents.filter(e=>e.trade===t.id&&e.auto).map(e=>e.date)).size;const tot=es.reduce((x,e)=>x+e.count,0);
           const dd=new Set(es.map(e=>e.date)).size;return [t.name,dd,tot,dd?fmt(tot/es.length):"–",es.length?Math.max(...es.map(e=>e.count)):"–",fmt(tot*S.milkPerHead),offd||""]});
-        b.innerHTML=`<div class="card"><h2>Trade-wise – ${rt}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)","OJT / holiday days"],rows,{num:[1,2,3,4,5,6]})}</div>`;
+        b.innerHTML=`<div class="card"><h2>Trade-wise – ${rt}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)","OJT / holiday days"],rows,{num:[1,2,3,4,5,6],sl:true})}</div>`;
       }else if(k==="missing"){
         const rows=[];
         for(const d of days.filter(d=>HOL(d)===undefined))for(const sh of ["1","2"])for(const t of TRADES){
@@ -982,22 +990,24 @@ async function vReports(){
           if(!e)rows.push([dmy(d),sh,t.name,{html:`<span class="pill pend">missing</span>`},""]);
           else if(e.late)rows.push([dmy(d),sh,t.name,{html:`<span class="pill late">late</span>`},e.editedByEmail||e.byEmail||e.by||""]);
         }
-        b.innerHTML=`<div class="card"><h2>Missing & late submissions – ${rt}</h2><p class="muted">Only days on which at least one entry exists are checked (so holidays are not flagged). Shift 2 missing on a day with no 2nd-shift entries at all usually means no 2nd shift ran.</p>${tbl("missing",["Date","Shift","Trade","Status","By"],rows)}</div>`;
+        b.innerHTML=`<div class="card"><h2>Missing & late submissions – ${rt}</h2><p class="muted">Only days on which at least one entry exists are checked (so holidays are not flagged). Shift 2 missing on a day with no 2nd-shift entries at all usually means no 2nd shift ran.</p>${tbl("missing",["Date","Shift","Trade","Status","By"],rows,{sl:true})}</div>`;
       }else if(k==="audit"){
         const al=(await DB.getAudit(a,z)).sort((x,y)=>(y.at||"").localeCompare(x.at||""));
         const rows=al.map(x=>[dmy(x.day)+" "+new Date(x.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),x.by,x.type,x.detail,x.late?"late":""]);
-        b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows)}</div>`;
+        b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows,{sl:true})}</div>`;
       }else{
         const logs=(await DB.getLogs(a,z)).sort((x,y)=>(x.at||"").localeCompare(y.at||""));
         const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),...(ITEMON()?[l.item||""]:[]),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),distRem(l)||"–",l.outOfTurn?"yes":""]);
-        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Completed by","Time","Remarks","Out of turn"],rows)}</div>`;
+        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Completed by","Time","Remarks","Out of turn"],rows,{sl:true})}</div>`;
       }
     }
   }
   $("#rType").onchange=run; ["rDate","rMonth","rFrom","rTo"].forEach(i=>$("#"+i).onchange=run);
   document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>preset(b.dataset.pre));
   $("#rPrint").onclick=()=>{
-    const c=$("#rBody").cloneNode(true); c.querySelectorAll("button,.noprint,input,select").forEach(x=>x.remove());
+    const c=$("#rBody").cloneNode(true); c.querySelectorAll("button,.noprint,input,select,p.muted").forEach(x=>x.remove());
+    c.querySelectorAll("table").forEach(t=>{const hs=[...t.querySelectorAll("thead th")];const drop=hs.map((h,i)=>/^Milk/i.test(h.textContent.trim())?i:-1).filter(i=>i>=0).reverse();
+      t.querySelectorAll("tr").forEach(tr=>{const cs=[...tr.children];if(cs.length===hs.length)drop.forEach(i=>cs[i]&&cs[i].remove())})});
     if(!c.textContent.trim())return;
     printArea(`<div class="prep"><div class="prh">${esc(S.inst)} – Nutrition Programme<br><span>${esc($("#rType").selectedOptions[0].textContent)}</span></div>${c.innerHTML}
       <div class="prf">Printed ${new Date().toLocaleString("en-IN")}${user?.email?" by "+esc(user.email):""}</div></div>`);
