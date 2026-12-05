@@ -863,7 +863,12 @@ async function vStatus(){
   const d=today(), ents=await DB.getEntries(d,d);
   const rows=TRADES.map(t=>{const a=ents.find(e=>e.trade===t.id&&e.shift==="1"),b=ents.find(e=>e.trade===t.id&&e.shift==="2");
     const p=e=>e?{html:`<span class="pill ${e.auto?"late":"ok"}">${e.auto?esc(autoLbl(e)):e.count}</span>`}:{html:`<span class="pill pend">pending</span>`};return [t.name,p(a),p(b)]});
-  view().innerHTML=holBanner(d)+`<div class="card"><h2>Today – ${dmy(d)}</h2>${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
+  view().innerHTML=holBanner(d)+`<div class="card"><h2>Today – ${dmy(d)}</h2>
+    <p class="noprint" style="margin:0 0 10px"><button class="sec" data-spof="1">🖨 Print office sheet – Shift 1</button> <button class="sec" data-spof="2">🖨 Print office sheet – Shift 2</button></p>
+    ${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
+  document.querySelectorAll("[data-spof]").forEach(b=>b.onclick=async()=>{
+    try{const dl=await DB.getDaily(d,d), es=await DB.getEntries(d,d), sm=summarize(es,dailyMapOf(dl),d,await dayItem(d));
+      printArea(sheetHtml(d,sm,es,b.dataset.spof))}catch(e){alert("Could not print: "+e.message)}});
 }
 
 /* ---- Dashboard & slip ---- */
