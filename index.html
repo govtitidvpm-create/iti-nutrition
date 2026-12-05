@@ -415,7 +415,7 @@ async function audit(type,detail,extra={}){
   try{await DB.addAudit({id:`${Date.now()}_${Math.random().toString(36).slice(2,7)}`,at:new Date().toISOString(),day:today(),by:user?.email||"demo-user",type,detail,...extra})}
   catch(e){console.error("audit failed",e)}
 }
-const distRem=l=>{const m=l.remarks||{};const a=Object.entries(m).filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`);
+const distRem=l=>{const m=l.remarks||{};const a=Object.entries(m).filter(([,v])=>v).sort(([x],[y])=>(x==="_common"?-1:y==="_common"?1:0)).map(([k,v])=>`${k==="_common"?"General":k}: ${v}`);
   if((l.notTicked||[]).length)a.push("not ticked: "+l.notTicked.map(trName).join(", ")+(l.reason?" – "+l.reason:""));return a.join("; ")};
 const staffOf=tr=>String(S.staffNames||"").split("\n").map(l=>l.split("|")).filter(p=>p.length>1&&p[0].trim().toUpperCase()===String(tr).toUpperCase()).map(p=>p.slice(1).join("|").trim()).filter(Boolean);
 const KIND={ojt:"OJT",holiday:"On Holiday",other:"Remark"};
@@ -804,7 +804,9 @@ async function vDist(){
       <p><button id="dDone" class="btngreen" style="width:100%;font-size:19px;padding:16px;margin-top:6px" ${off?"disabled":""}>✔ Completed distribution</button></p>
       <div class="tgrow" style="border:1px solid var(--l);border-radius:10px;padding:0 12px;margin-top:6px"><h3 class="tgh" id="dRemT"><span class="tgt">📝 Remarks <span class="muted" style="font-weight:400;font-size:13px">– only if any trade's distribution was different</span></span><span id="dRemB" class="tgb"></span><span class="tgp" id="dRemP">+</span></h3>
       <div id="dRemBox" class="tgbody" style="display:none">
-        <p class="muted" style="margin:0 0 8px">Write a remark only against the trade that was different (e.g. “3 absent – gave 19”, “not collected”). Leave the others empty.</p>
+        <label style="margin-top:0">Common remark (for the whole distribution – optional)</label>
+        <input data-rm="_common" value="${esc(saved._common||"")}" placeholder="e.g. milk came late, eggs short by 10" ${off?"disabled":""}>
+        <p class="muted" style="margin:12px 0 8px">Trade-wise: write a remark only against the trade that was different (e.g. “3 absent – gave 19”, “not collected”). Leave the others empty.</p>
         ${rows.map(t=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><div style="flex:1;min-width:0"><b>${esc(t.name)}</b><div class="muted" style="font-size:12px">${esc(t.id)} · entered ${by[t.id]}</div></div>
           <input data-rm="${esc(t.id)}" value="${esc(saved[t.id]||"")}" placeholder="remark" style="flex:1.2;min-width:0" ${off?"disabled":""}></div>`).join("")||`<p class="muted">No attendance entered yet today.</p>`}
       </div></div>`;
@@ -820,7 +822,7 @@ async function vDist(){
       $("#dMsg").innerHTML=`<div class="msg info" style="font-size:16px"><b>Confirm distribution</b>
         <div style="margin:8px 0;line-height:1.7">Distributor: <b>${esc(trName(tr))}</b><br>Batch: <b style="font-size:20px">${esc(batch)}</b><br>
         ${selItem?`Item: <b>${esc(selItem)}</b> for ${tm} trainees · `:`${tm} trainees · `}Milk ${fmt(tm*S.milkPerHead)} L<br>By: <b>${esc(name)}</b><br>
-        ${rl.length?`Remarks: ${rl.map(([k,v])=>`<b>${esc(k)}</b> – ${esc(v)}`).join("; ")}`:"All trades received as entered."}</div>
+        ${rl.length?`Remarks: ${rl.sort(([x],[y])=>(x==="_common"?-1:y==="_common"?1:0)).map(([k,v])=>`<b>${k==="_common"?"General":esc(k)}</b> – ${esc(v)}`).join("; ")}`:"All trades received as entered."}</div>
         <p><button id="dOk">Yes, complete</button> <button class="sec" id="dBack">Back</button></p></div>`;
       $("#dBack").onclick=()=>{$("#dMsg").innerHTML=""};
       $("#dOk").onclick=()=>finish(batch,name,rem,key,selItem,rows.map(t=>t.id));
@@ -835,7 +837,7 @@ async function vDist(){
       if(prior){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(prior.by)} on another phone. Nothing more to do.</div>`;return}
       const dd=duty();
       if(selItem){await DB.setDaily(date,{item:selItem,itemBy:user?.email||name});if(selItem!==item)await audit("item",`Item for ${dmy(date)} changed from ${item} to ${selItem} at distribution (${batch})`)}
-      await audit("distribution",`Distribution completed: ${batch}${selItem?" – "+selItem:""}${Object.keys(rem).length?` (remarks: ${Object.entries(rem).map(([k,v])=>k+": "+v).join("; ")})`:""}`);
+      await audit("distribution",`Distribution completed: ${batch}${selItem?" – "+selItem:""}${Object.keys(rem).length?` (remarks: ${distRem({remarks:rem})})`:""}`);
       await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||"",by:name,at:new Date().toISOString(),trades:given,remarks:rem,outOfTurn:!!(dd&&dd.code!==batch)});
       Q.order=[...Q.order.filter(c=>c!==batch),batch]; Q.lastDone=date; await DB.saveQueue(Q);
       ls.set("nut_last",{...ls.get("nut_last",{}),name}); try{localStorage.removeItem(key)}catch{}
@@ -878,8 +880,8 @@ async function vDash(){
       $("#dChk").innerHTML=`<div class="card noprint" style="border:2px solid var(--o);background:#fff8e6"><h2>⚠ Distribution remarks to check (${pend.length})</h2>
         <p class="muted" style="margin-top:0">The distributor reported a difference. Counts are not changed automatically – correct them if needed, then mark as checked.</p>
         ${pend.map(l=>`<div style="border-top:1px solid #f1d9a6;padding:8px 0"><b>${dmy(l.date)}</b> · batch ${esc(l.batch)} · by ${esc(l.by||"?")}
-          ${Object.entries(l.remarks).filter(([,v])=>v).map(([t,v])=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><div style="flex:1"><b>${esc(trName(t))}</b>: ${esc(v)}</div>
-            <button class="sec sm" data-ed="${esc(l.date)}|${esc(t)}">Edit count</button></div>`).join("")}
+          ${Object.entries(l.remarks).filter(([,v])=>v).sort(([x],[y])=>(x==="_common"?-1:y==="_common"?1:0)).map(([t,v])=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><div style="flex:1"><b>${t==="_common"?"General remark":esc(trName(t))}</b>: ${esc(v)}</div>
+            ${t==="_common"?"":`<button class="sec sm" data-ed="${esc(l.date)}|${esc(t)}">Edit count</button>`}</div>`).join("")}
           <p style="margin:4px 0 0"><button class="sm" data-ck="${esc(l.id)}">✔ Mark as checked</button></p></div>`).join("")}</div>`;
       document.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>{const [d,t]=b.dataset.ed.split("|");pendingEdit={date:d,trade:t};tab="entry";go()});
       document.querySelectorAll("[data-ck]").forEach(b=>b.onclick=async()=>{const l=pend.find(x=>x.id===b.dataset.ck);b.disabled=true;
@@ -1034,7 +1036,7 @@ const GUIDE_USER=[
    <li><b>Distribution</b> tab തുറക്കുക – ഇന്നത്തെ duty trade/batch തനിയെ തിരഞ്ഞെടുത്തിരിക്കും.</li>
    <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
    <li>വിതരണം കഴിഞ്ഞാൽ <b>✔ Completed distribution</b> → <b>Yes, complete</b>.</li>
-   <li>ഏതെങ്കിലും trade-ന് entry ചെയ്തതിൽ നിന്ന് വ്യത്യാസമുണ്ടെങ്കിൽ മാത്രം (ഉദാ: കുറച്ചു പേർ ഇല്ലായിരുന്നു) താഴെ <b>📝 Remarks +</b> തുറന്ന് ആ trade-ന് നേരെ remark എഴുതുക.</li></ol>`],
+   <li>ഏതെങ്കിലും trade-ന് entry ചെയ്തതിൽ നിന്ന് വ്യത്യാസമുണ്ടെങ്കിൽ മാത്രം (ഉദാ: കുറച്ചു പേർ ഇല്ലായിരുന്നു) താഴെ <b>📝 Remarks +</b> തുറന്ന് ആ trade-ന് നേരെ remark എഴുതുക. എല്ലാവർക്കും ബാധകമായ കാര്യം (ഉദാ: പാൽ വൈകി എത്തി) <b>Common remark</b>-ൽ എഴുതുക.</li></ol>`],
  ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, Today's Entry-യിലെ <b>More options → Shift status</b>-ലും കാണാം.</p>`],
  ["🔔 Phone notification reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Phone notification reminder +</b> അമർത്തുക.</li>
    <li>Reminder വേണ്ട സമയം (07:30 മുതൽ cut-off-ന് മുമ്പ്) നൽകി <b>Turn on reminders</b> → ഫോൺ ചോദിക്കുമ്പോൾ <b>Allow</b>.</li>
