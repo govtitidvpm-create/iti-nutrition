@@ -1,7 +1,7 @@
 // ITI Nutrition – service worker: makes the app installable and opens it quickly.
 // Always tries the network first, so a new index.html on GitHub is picked up immediately.
 // Firebase / Google requests are never touched (other websites pass straight through).
-const CACHE = "iti-nutrition-v3";
+const CACHE = "iti-nutrition-v4";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener("activate", e => {
