@@ -82,6 +82,7 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 .modalbox h3{margin:0 0 8px;font-size:20px}
 @page{margin:10mm}
 #printArea{display:none}
+.gd{border:1px solid var(--l);border-radius:10px;margin:8px 0;background:#fff}.gd summary{cursor:pointer;padding:12px 14px;font-weight:700;font-size:16px}.gd>div{padding:0 14px 10px;line-height:1.75;font-size:15px}.gd ol,.gd ul{margin:4px 0;padding-left:22px}.gd li{margin:4px 0}
 .ml{font-family:"Noto Sans Malayalam","Manjari","Kartika","Nirmala UI",sans-serif}
 .pslip{border:3px solid #000;border-radius:12px;padding:22px 18px;text-align:center;max-width:520px;margin:0 auto 18px;color:#000;page-break-inside:avoid}
 .pslip .t1{font-size:22px;font-weight:700}.pslip .t2{font-size:26px;font-weight:700;margin-top:6px}
@@ -342,6 +343,7 @@ function tabsFor(){
   const t=[["entry","✏ Today's Entry"]];
   if(isAdmin()) t.push(["bulk","📝 Bulk Entry"],["status","👁 Status"],["dash","📋 Dashboard & Slip"],["dist","🚚 Distribution"],["reports","📊 Reports"],["settings","⚙ Settings"]);
   else t.push(["status","👁 Status"],["dist","🚚 Distribution"]);
+  t.push(["help","📘 Guide"]);
   return t;
 }
 function renderTabs(){
@@ -379,7 +381,7 @@ async function go(){
   await updateNotice();
   renderTabs();
   view().innerHTML=`<p class="muted">Loading…</p>`;
-  try{ await ({entry:vEntry,bulk:vBulk,status:vStatus,dist:vDist,dash:vDash,reports:vReports,settings:vSettings})[tab]() }
+  try{ await ({entry:vEntry,bulk:vBulk,status:vStatus,dist:vDist,dash:vDash,reports:vReports,settings:vSettings,help:vHelp})[tab]() }
   catch(err){view().innerHTML=`<div class="msg err">Error: ${esc(err.message)}</div>`;console.error(err)}
 }
 
@@ -906,6 +908,59 @@ async function vReports(){
   }
   $("#rType").onchange=run; ["rDate","rMonth","rFrom","rTo"].forEach(i=>$("#"+i).onchange=run);
   document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>preset(b.dataset.pre)); run();
+}
+
+/* ---- User guide (Malayalam). Instructors see only their guide; office / approved staff see the admin guide ---- */
+const G=(t,b,open)=>`<details class="gd" ${open?"open":""}><summary>${t}</summary><div>${b}</div></details>`;
+const GUIDE_USER=[
+ ["🔑 Sign in & App install",`<ol><li>App തുറന്ന് <b>Sign in with Google</b> അമർത്തി നിങ്ങളുടെ Gmail തിരഞ്ഞെടുക്കുക.</li>
+   <li>ഫോണിൽ app ആയി ഉപയോഗിക്കാൻ: Android – മുകളിലെ <b>📲 Install app</b> (അല്ലെങ്കിൽ Chrome menu → Add to Home screen). iPhone – Share → <b>Add to Home Screen</b>.</li></ol>`,1],
+ ["✏ ദിവസേനയുള്ള Attendance entry",`<ol><li><b>Today's Entry</b> tab-ൽ <b>Shift</b> (1st / 2nd), <b>Trade</b> എന്നിവ തിരഞ്ഞെടുക്കുക. ഇവ ഫോൺ ഓർത്തുവയ്ക്കും.</li>
+   <li>നിങ്ങളുടെ പേരും ഇന്ന് ഹാജരായ <b>trainees-ന്റെ എണ്ണവും</b> നൽകി <b>Submit</b> അമർത്തുക.</li>
+   <li>Page <span style="color:#c0392b"><b>ചുവപ്പ്</b></span> = entry ചെയ്തിട്ടില്ല. <span style="color:#1a9d63"><b>പച്ച</b></span> = entry ചെയ്തു.</li>
+   <li>തെറ്റിയാൽ cut-off സമയത്തിന് മുമ്പ് ശരിയായ എണ്ണം നൽകി <b>Update</b> അമർത്തുക.</li>
+   <li>Cut-off സമയം കഴിഞ്ഞാൽ entry സാധ്യമല്ല – <b>office-നെ</b> അറിയിക്കുക.</li></ol>`],
+ ["📝 Remarks – OJT / Holiday / Specify",`<ol><li>Remarks-ന് അടുത്തുള്ള <b>+</b> അമർത്തുക.</li>
+   <li>ഒരു ദിവസത്തേക്കുള്ള remark: ബട്ടൺ ഒന്നും തിരഞ്ഞെടുക്കാതെ box-ൽ type ചെയ്യുക.</li>
+   <li>Batch കുറച്ചു ദിവസം <b>OJT</b>-ലോ <b>On Holiday</b>-ലോ ആണെങ്കിൽ ആ ബട്ടൺ അമർത്തി <b>From – To</b> തീയതി നൽകി Save ചെയ്യുക. മറ്റ് കാരണങ്ങൾക്ക് <b>Specify</b> അമർത്തി കാരണം type ചെയ്യുക.</li>
+   <li>ആ ദിവസങ്ങളിൽ entry വേണ്ട – report-ൽ remark തനിയെ വരും. Batch നേരത്തെ തിരിച്ചെത്തിയാൽ list-ൽ നിന്ന് <b>Delete</b> ചെയ്യുക.</li></ol>`],
+ ["🎉 അവധി ദിവസങ്ങൾ",`<p><b>ശനി, ഞായർ</b>, office mark ചെയ്ത അവധികൾ എന്നീ ദിവസങ്ങളിൽ entry വേണ്ട. App-ൽ “Holiday – no entry needed” എന്ന് കാണിക്കും.</p>`],
+ ["🚚 Distribution duty",`<ol><li>നിങ്ങളുടെ batch-ന് ഇന്ന് distribution duty ആണെങ്കിൽ app-ൽ 🔔 notice-ഉം popup-ഉം വരും.</li>
+   <li><b>Distribution</b> tab തുറക്കുക – ഇന്നത്തെ duty trade/batch തനിയെ തിരഞ്ഞെടുത്തിരിക്കും.</li>
+   <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
+   <li>ഓരോ trade-നും കൊടുക്കുമ്പോൾ checklist-ൽ ✔ tick ചെയ്യുക. പിന്നീട് <b>Complete distribution</b> → <b>Yes, complete</b>.</li>
+   <li>Tick ചെയ്യാത്ത trade ഉണ്ടെങ്കിൽ കാരണം എഴുതി <b>GO</b> എന്ന് type ചെയ്ത് complete ചെയ്യാം.</li></ol>`],
+ ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ൽ കാണാം.</p>`],
+ ["🔔 Phone notification reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>Phone notification reminder +</b> അമർത്തുക.</li>
+   <li>Reminder വേണ്ട സമയം (07:30 മുതൽ cut-off-ന് മുമ്പ്) നൽകി <b>Turn on reminders</b> → ഫോൺ ചോദിക്കുമ്പോൾ <b>Allow</b>.</li>
+   <li>പ്രവൃത്തി ദിവസങ്ങളിൽ, നിങ്ങളുടെ trade entry ചെയ്തിട്ടില്ലെങ്കിൽ മാത്രം notification വരും. App അടച്ചിരുന്നാലും വരും.</li>
+   <li>iPhone-ൽ ആദ്യം app <b>Add to Home Screen</b> ചെയ്ത് അവിടെ നിന്ന് തുറക്കണം. നിർത്താൻ <b>Turn off</b>.</li></ol>`]
+];
+const GUIDE_ADMIN=[
+ ["👥 Access levels",`<ul><li><b>Instructor</b> – ഏത് Gmail-ലും sign in ചെയ്യാം. Entry (cut-off വരെ), Status, Distribution മാത്രം.</li>
+   <li><b>Approved staff / Office</b> – എല്ലാ tab-ഉം, സമയപരിധിയില്ല. ആളെ ചേർക്കാൻ <b>Settings → Approved staff</b>-ൽ Gmail നൽകി Add.</li></ul>`,1],
+ ["📝 Bulk Entry",`<ol><li>തീയതി, Shift തിരഞ്ഞെടുക്കുക. എല്ലാ trade-ന്റെയും എണ്ണം ഒരേ table-ൽ നൽകാം (Enter = അടുത്ത വരി).</li>
+   <li><b>Copy previous working day</b>, <b>Set empty rows to 0</b> ഉപയോഗിക്കാം. <b>Save all</b> → സംഗ്രഹം നോക്കി <b>Confirm &amp; save</b>.</li></ol>`],
+ ["📋 Dashboard & Supplier",`<ol><li>ഓരോ shift-ലും entry ചെയ്യാത്ത trade-കളുടെ list (<b>Not entered yet</b>) കാണാം.</li>
+   <li><b>Send to supplier</b>: ഓരോ shift-നും വെവ്വേറെ <b>📲 WhatsApp</b> – മലയാളത്തിൽ ആകെ കുട്ടികളുടെ എണ്ണം മാത്രം. <b>Print slip</b> – supplier-ന് വലിയ അക്ഷരത്തിൽ.</li>
+   <li><b>Print office sheet</b> – പഴയ paper format-ലുള്ള sheet (ഒപ്പിനായി).</li>
+   <li>Item rotation ഓൺ ആണെങ്കിൽ <b>Item today</b> മാറ്റാം.</li></ol>`],
+ ["🚚 Distribution rotation",`<p>Duty batch തെറ്റാണെങ്കിൽ Distribution tab-ൽ <b>Make this batch the duty batch</b> വഴി ശരിയാക്കാം. Complete ചെയ്യുമ്പോൾ batch rotation-ന്റെ അവസാനത്തേക്ക് പോകും.</p>`],
+ ["📊 Reports",`<ul><li><b>Daily report</b> – ഒരു തീയതി. ബാക്കി എല്ലാ report-ഉം <b>From – To</b> തീയതി (Today, Last 7 days, This month, Last month ബട്ടണുകൾ).</li>
+   <li>Date-wise summary, Trade-wise, Missing &amp; late, Audit log (ആര് എന്ത് മാറ്റി), Distribution history. <b>⬇ Download Excel/CSV</b>.</li></ul>`],
+ ["⚙ Settings",`<ul><li>Milk per trainee, Shift 1 / Shift 2 <b>cut-off</b> സമയം, supplier WhatsApp number, trade list – മാറ്റിയ ശേഷം <b>Save settings</b>.</li>
+   <li><b>Item rotation</b>: On/Off, item-കളുടെ ക്രമം (↑ ↓), തുടങ്ങുന്ന തീയതി. Off ആണെങ്കിൽ item എവിടെയും കാണിക്കില്ല.</li>
+   <li><b>Holiday calendar</b>: ശനി/ഞായർ default അവധി. പല തീയതികൾ ഒന്നിച്ച് tap ചെയ്ത് <b>Mark as holiday</b>. ശനിയാഴ്ച പ്രവൃത്തി ദിവസമാക്കാൻ ആ തീയതി തിരഞ്ഞെടുത്ത് <b>Make working day</b>.</li>
+   <li><b>Phones with notification reminders</b> – reminder ഓൺ ചെയ്ത ഫോണുകളുടെ list.</li>
+   <li><b>💾 Backup</b> – എല്ലാ മാസവും Attendance, Periods, Distribution, Audit file-കൾ download ചെയ്ത് സൂക്ഷിക്കുക.</li></ul>`],
+ ["✏ Instructor-ന്റെ ജോലികളും",`<p>Office-ന് Today's Entry വഴി ഏത് ദിവസത്തേക്കും entry ചെയ്യാം (cut-off ബാധകമല്ല). Instructor-മാർക്കുള്ള guide താഴെ.</p>`]
+];
+async function vHelp(){
+  const adm=isAdmin(), sec=adm?[...GUIDE_ADMIN,...GUIDE_USER.map(x=>[x[0],x[1]])]:GUIDE_USER;
+  view().innerHTML=`<div class="card ml gdw"><h2>📘 ${adm?"Office / Admin guide":"Instructor guide"}</h2>
+    <p class="muted">ഓരോ തലക്കെട്ടിലും tap ചെയ്താൽ വിശദാംശം കാണാം.</p>
+    ${adm?`<h3 style="margin:14px 0 6px">Office</h3>`:""}${(adm?GUIDE_ADMIN:GUIDE_USER).map(x=>G(x[0],x[1],x[2])).join("")}
+    ${adm?`<h3 style="margin:18px 0 6px">Instructor</h3>${GUIDE_USER.map(x=>G(x[0],x[1])).join("")}`:""}</div>`;
 }
 
 /* ---- Settings ---- */
