@@ -145,6 +145,8 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "156054782398",
   appId: "1:156054782398:web:9fd0bbb6b91af7ea7b79ef"
 };
+// Push reminders: Firebase console → Project settings → Cloud Messaging → Web Push certificates → "Key pair". Paste it here.
+const VAPID_KEY = "BG64qauPYf_Zd8_XdYci4GTkZ850Jx6c7tBC_yK36wMCG7qifgwkL87wJfm9k4LcAV97NrjqjRXn3ZmHOvxhl4E";
 const ADMIN_EMAILS = ["dinojmkhan@gmail.com","govtitidvpm@gmail.com"];   // office admins (same list as in the Firestore rules). Approved staff get the same facilities.
 
 const DEFAULT_TRADES = [
@@ -215,7 +217,12 @@ async function initDB(){
   auth=A.getAuth(app);
   const fs=F.getFirestore(app);
   window._A=A;
+  window._push=async()=>{const M=await import(base+"firebase-messaging.js");if(!(await M.isSupported()))throw new Error("This browser does not support push notifications");return {M,msg:M.getMessaging(app)}};
   DB={
+    async getPush(id){const s=await F.getDoc(F.doc(fs,"push",id));return s.exists()?s.data():null},
+    async putPush(id,o){await F.setDoc(F.doc(fs,"push",id),o)},
+    async delPush(id){await F.deleteDoc(F.doc(fs,"push",id))},
+    async listPush(){return (await F.getDocs(F.collection(fs,"push"))).docs.map(d=>({id:d.id,...d.data()}))},
     async getSettings(){const s=await F.getDoc(F.doc(fs,"settings","main"));return {...DEFAULT_SETTINGS,...(s.exists()?s.data():{})}},
     async saveSettings(s){await F.setDoc(F.doc(fs,"settings","main"),s)},
     async getEntries(a,b){const q=F.query(F.collection(fs,"entries"),F.where("date",">=",a),F.where("date","<=",b));return (await F.getDocs(q)).docs.map(d=>d.data())},
@@ -437,6 +444,9 @@ async function vEntry(){
   </div>
   <div class="card"><h2 id="eStTitle"></h2><div id="eSt"></div></div>
   <div class="card"><h2>🚚 Upcoming distribution</h2>${upHtml()}</div>
+  <div class="card"><h2 id="ePushT" style="cursor:pointer;display:flex;align-items:center;gap:8px;user-select:none;margin:0">🔔 Phone notification reminder <span id="ePushP" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1">+</span></h2>
+    <div id="ePushBox" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
+    <div id="ePush"></div></div></div>
   <div class="card"><h2 id="eCalT" style="cursor:pointer;display:flex;align-items:center;gap:8px;user-select:none;margin:0">📅 Remind me daily <span id="eCalP" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--g);color:#fff;font-size:20px;line-height:1">+</span></h2>
     <div id="eCalBox" style="display:none"><p class="muted">Optional. Adds a repeating reminder to your phone calendar on working days. Holidays marked by the office are skipped. Works even when this app is closed.</p>
     <div id="eCal"></div></div></div>`;
@@ -482,7 +492,7 @@ async function vEntry(){
     $("#eStTitle").textContent=`Shift ${shift} – submitted ${sub.length} of ${TRADES.length}`;
     $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
   }
-  const remember=()=>{ls.set("nut_last",{shift,trade:$("#eTrade").value,name:$("#eName").value.trim()});drawCal()};
+  const remember=()=>{ls.set("nut_last",{shift,trade:$("#eTrade").value,name:$("#eName").value.trim()});drawCal();if($("#ePushBox")?.style.display==="")drawPush()};
   const drawCal=()=>{const el=$("#eCal");if(!el)return;const tr=$("#eTrade").value, c=ls.get("nut_cal",null);
     const sat=c?c.sat===true:false, tm0=(c&&c.shift===shift&&c.custom)?c.tm:calTime(shift);
     el.innerHTML=`<p style="margin:4px 0">For <b>${esc(trName(tr))} – shift ${shift}</b> (entry closes <b>${cutoff(S,shift)}</b>)</p>
@@ -501,6 +511,40 @@ async function vEntry(){
     $("#cIcs").onclick=()=>{const t=ok();if(!t)return;calDownload(tr,shift,$("#cSat").checked,t);calSaved(tr,shift,$("#cSat").checked,"ics",t);drawCal()};
     $("#cG").onclick=e=>{const t=ok();if(!t){e.preventDefault();return}calSaved(tr,shift,$("#cSat").checked,"google",t);setTimeout(drawCal,300)};
   };
+  const drawPush=async()=>{const el=$("#ePush");if(!el)return;const tr=$("#eTrade").value;
+    if(DEMO){el.innerHTML=`<p class="muted">Not available in demo mode.</p>`;return}
+    if(!VAPID_KEY){el.innerHTML=`<p class="muted">The office has not finished setting up notifications yet.</p>`;return}
+    const ios=/iP(hone|ad|od)/.test(navigator.userAgent), standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+    if(ios&&!standalone){el.innerHTML=`<div class="msg info">On iPhone: first add this app to your Home Screen (Share → <b>Add to Home Screen</b>), open it from there, then turn on reminders here. Needs iOS 16.4 or later.</div>`;return}
+    if(!("Notification" in window)||!("serviceWorker" in navigator)){el.innerHTML=`<div class="msg err">This browser cannot show notifications. Use Chrome on Android, or use the calendar reminder below.</div>`;return}
+    const id=pushId(), cur=await DB.getPush(id).catch(()=>null);
+    const tm0=cur&&cur.shift===shift?cur.time:calTime(shift);
+    el.innerHTML=`<p style="margin:4px 0">For <b>${esc(trName(tr))} – shift ${shift}</b> (entry closes <b>${cutoff(S,shift)}</b>)</p>
+      <div class="row"><div><label>Reminder time</label><input type="time" id="pTm" value="${tm0}" min="07:30"></div></div><p class="muted" style="font-size:12px;margin:2px 0">Reminders are checked every 10 minutes from 07:30 to 15:00, so it may arrive up to 10 minutes after the time you choose.</p><div id="pErr"></div>
+      ${cur?`<div class="msg ok">✔ Reminders are <b>ON</b> on this phone at <b>${esc(cur.time)}</b> for <b>${esc(trName(cur.trade))} – shift ${cur.shift}</b>.</div>`:""}
+      ${Notification.permission==="denied"?`<div class="msg err">Notifications are blocked for this site. Allow them in the browser's site settings (🔒 icon next to the address → Notifications → Allow), then try again.</div>`:""}
+      <p><button id="pOn">${cur?"Save changes":"🔔 Turn on reminders"}</button> ${cur?`<button class="sec" id="pOff">Turn off</button> <button class="sec" id="pTest">Show a test notification</button>`:""}</p><div id="pMsg"></div>`;
+    const E=m=>($("#pMsg").innerHTML=`<div class="msg err">${m}</div>`);
+    $("#pOn").onclick=async()=>{
+      const t=$("#pTm").value; if(!t)return E("Choose a time."); if(t>=cutoff(S,shift))return E(`Choose a time before ${cutoff(S,shift)} – entry closes then.`);
+      if(t<"07:30")return E("Reminders are sent from 07:30 – choose 07:30 or later.");
+      $("#pOn").disabled=true; $("#pMsg").innerHTML=`<p class="muted">Setting up… allow notifications if the phone asks.</p>`;
+      try{
+        const perm=await Notification.requestPermission(); if(perm!=="granted")throw new Error("Notifications were not allowed on this phone.");
+        const reg=await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
+        const {M,msg}=await window._push(); const token=await M.getToken(msg,{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
+        if(!token)throw new Error("Could not get a notification address for this phone.");
+        await DB.putPush(id,{email:user.email,token,trade:tr,shift,time:t,ua:navigator.userAgent.slice(0,120),updated:new Date().toISOString(),lastSent:cur?.lastSent||""});
+        await audit("push",`Push reminder ${cur?"changed":"turned on"}: ${trName(tr)} shift ${shift} at ${t}`);
+        await drawPush(); $("#pMsg").innerHTML=`<div class="msg ok">✔ Done. You will get a notification at ${t} on working days if ${esc(trName(tr))} shift ${shift} has not entered yet.</div>`;
+      }catch(err){$("#pOn").disabled=false;E(esc(err.message))}
+    };
+    if(cur){
+      $("#pOff").onclick=async()=>{await DB.delPush(id);await audit("push",`Push reminder turned off: ${trName(cur.trade)} shift ${cur.shift}`);await drawPush();$("#pMsg").innerHTML=`<div class="msg info">Reminders turned off on this phone.</div>`};
+      $("#pTest").onclick=async()=>{try{const reg=await navigator.serviceWorker.ready;await reg.showNotification("Nutrition attendance – test",{body:"Notifications work on this phone ✔",icon:"icon-192.png",badge:"icon-192.png",tag:"nut-test"});$("#pMsg").innerHTML=`<div class="msg ok">Test notification shown.</div>`}catch(e){E(esc(e.message))}};
+    }
+  };
+  $("#ePushT").onclick=()=>{const o=$("#ePushBox").style.display==="none";$("#ePushBox").style.display=o?"":"none";$("#ePushP").textContent=o?"−":"+";if(o)drawPush()};
   $("#eCalT").onclick=()=>{const o=$("#eCalBox").style.display==="none";$("#eCalBox").style.display=o?"":"none";$("#eCalP").textContent=o?"−":"+"};
   document.querySelectorAll("#eShift button").forEach(b=>b.onclick=()=>{shift=b.dataset.s;setKind("");remember();refresh()});
   document.querySelectorAll("#eKind button").forEach(b=>b.onclick=()=>{setKind(kind===b.dataset.k?"":b.dataset.k);refresh()});
@@ -915,6 +959,7 @@ async function vSettings(){
      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="hSun" style="width:20px;height:20px" ${S.weekendOff.sun!==false?"checked":""}> All Sundays are holidays</label>
      <p class="muted">Select dates to mark them as holidays – or select a Saturday/Sunday to make it a working day. On a holiday no entry is needed, reminders and distribution alerts are not shown, and the day is skipped in the Missing report.</p>
      <div id="hCal"></div><div id="hEdit"></div><div id="hList"></div></div>
+   ${DEMO?"":`<div class="card"><h2>🔔 Phones with notification reminders</h2><div id="pList" class="muted">Loading…</div></div>`}
    <div class="card"><h2>💾 Backup – download all data</h2>
      <p class="muted">Keep an office copy outside Firebase. Each button saves one Excel/CSV file for the dates chosen. Suggested: download every month.</p>
      <div class="row"><div><label>From</label><input type="date" id="bkF" value="${today().slice(0,7)}-01"></div><div><label>To</label><input type="date" id="bkT" value="${today()}"></div></div>
@@ -978,6 +1023,7 @@ async function vSettings(){
       +`<p class="muted" style="font-size:12px">Colours: <span style="background:var(--r);color:#fff;padding:0 5px;border-radius:4px">holiday</span> <span style="background:#f6d5d1;color:#8a1f14;padding:0 5px;border-radius:4px">Sat/Sun holiday</span> <span style="background:var(--g2);color:var(--g);padding:0 5px;border-radius:4px">working Sat/Sun</span></p>`;
   };
   drawH();
+  if(!DEMO)DB.listPush().then(l=>{$("#pList").innerHTML=l.length?tbl("pushlist",["Gmail","Trade","Shift","Time","Last reminder sent"],l.sort((a,b)=>(a.trade+a.shift).localeCompare(b.trade+b.shift)).map(p=>[p.email,trName(p.trade),p.shift,p.time,p.lastSent||"–"])):"No phones have turned on reminders yet."}).catch(e=>{$("#pList").textContent=VAPID_KEY?"Could not load: "+e.message:"Notifications are not set up yet (VAPID key missing)."});
   $("#hSat").onchange=$("#hSun").onchange=async()=>{S.weekendOff={sat:$("#hSat").checked,sun:$("#hSun").checked};
     await saveHol(`Weekend holidays: Saturdays ${S.weekendOff.sat?"holiday":"working"}, Sundays ${S.weekendOff.sun?"holiday":"working"}`)};
   $("#sSave").onclick=async()=>{
@@ -1063,6 +1109,7 @@ $("#instBtn").onclick=async()=>{if(!instEvt)return;instEvt.prompt();try{await in
 if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 
 /* ---- phone calendar reminder (.ics / Google Calendar) with update notice when holidays or times change ---- */
+const pushId=()=>{let i=ls.get("nut_pushid",null);if(!i){i="d"+Date.now().toString(36)+Math.random().toString(36).slice(2,8);ls.set("nut_pushid",i)}return i};
 const calTime=sh=>{const m=minOf(cutoff(S,sh))-30;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
 const futHol=()=>Object.keys(S.holidays||{}).filter(d=>d>=today()).sort();
 function calFirstDay(sat){const d=new Date(today()+"T00:00:00");for(let i=0;i<8;i++){const w=d.getDay();if(w!==0&&(sat||w!==6))break;d.setDate(d.getDate()+1)}return ymd(d)}
