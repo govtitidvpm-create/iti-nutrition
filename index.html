@@ -206,6 +206,7 @@ async function initDB(){
       async setDaily(date,o){const d=get();d.daily[date]={...(d.daily[date]||{}),...o};put(d)},
       async getQueue(){return normQ(get().queue)},
       async saveQueue(q){const d=get();d.queue=q;put(d)},
+      async wipe(col,dry){const d=get(),k={entries:"entries",daily:"daily",periods:"periods",distlog:"logs"}[col],n=Object.keys(d[k]||{}).length;if(!dry){d[k]={};put(d)}return n},
       async putLog(l){const d=get();d.logs=d.logs||{};if(d.logs[l.id])throw new Error("already completed");d.logs[l.id]=l;put(d)},
       async getLogs(a,b){return Object.values(get().logs||{}).filter(l=>l.date>=a&&l.date<=b)},
       async updLog(id,o){const d=get();if(d.logs&&d.logs[id]){d.logs[id]={...d.logs[id],...o};put(d)}},
@@ -238,6 +239,7 @@ async function initDB(){
     async setDaily(date,o){await F.setDoc(F.doc(fs,"daily",date),{date,...o},{merge:true})},
     async getQueue(){const s=await F.getDoc(F.doc(fs,"dist","queue"));return normQ(s.exists()?s.data():null)},
     async saveQueue(q){await F.setDoc(F.doc(fs,"dist","queue"),q)},
+    async wipe(col,dry){const docs=(await F.getDocs(F.collection(fs,col))).docs;if(!dry)for(let i=0;i<docs.length;i+=25)await Promise.all(docs.slice(i,i+25).map(x=>F.deleteDoc(x.ref)));return docs.length},
     async putLog(l){await F.setDoc(F.doc(fs,"distlog",l.id),l)},
     async updLog(id,o){await F.setDoc(F.doc(fs,"distlog",id),o,{merge:true})},
     async getLogs(a,b){const q=F.query(F.collection(fs,"distlog"),F.where("date",">=",a),F.where("date","<=",b));return (await F.getDocs(q)).docs.map(d=>d.data())},
@@ -1077,6 +1079,14 @@ async function vSettings(){
      <p class="muted">Anyone can sign in with Google as a normal <b>Instructor</b> (Entry, Status, Distribution – with the time limit). E-mails listed here become <b>approved staff</b> with the full office facilities (Dashboard, Reports, Settings, no time limit, staff list). The office admins are always allowed.</p>
      <div class="row"><div><label>Gmail address</label><input id="stMail" type="email" placeholder="name@gmail.com"></div><div><label>Name / trade (optional)</label><input id="stName" placeholder="e.g. COPA – Dinoj"></div></div>
      <p><button id="stAdd">Add</button></p><div id="stMsg"></div><div id="stList"></div></div>`}
+   ${(DEMO||isAdminUser)?`<div class="card" style="border:2px solid var(--r)"><h2>⚠ Factory reset – start fresh</h2>
+     <p>Deletes <b>all entered data</b>: attendance entries, OJT / holiday periods, day items, distribution history and remarks. The distribution rotation restarts.</p>
+     <p class="muted">Kept: settings (trades, times, item rotation, holidays), approved staff, phones with reminders, and the audit log (permanent record – it cannot be deleted).</p>
+     <div class="msg info">💾 Download the <b>Backup</b> files above first – deleted data cannot be recovered.</div>
+     <div class="row"><div><label>Rotation restarts with batch</label><select id="zBatch">${ROT.map(r=>`<option>${esc(r.code)}</option>`).join("")}</select></div>
+     <div><label>from date</label><input type="date" id="zStart" value="${today()}"></div></div>
+     <label>Password</label><input id="zPw" type="password" inputmode="numeric" autocomplete="off" placeholder="Hint: PIN">
+     <p><button class="warn" id="zGo">Factory reset</button></p><div id="zMsg"></div></div>`:""}
    ${DEMO?`<div class="card"><h2>Demo data</h2><p class="muted">Demo mode stores data only in this browser.</p><button class="warn" id="sClr">Clear demo data</button></div>`:""}`;
   let rOrder=[...S.rot.order];
   const drawR=()=>{
@@ -1188,6 +1198,31 @@ async function vSettings(){
       M(`<div class="msg ok">✔ ${rows.length} row(s) downloaded.</div>`);
     }catch(err){M(`<div class="msg err">Could not download: ${esc(err.message)}</div>`)}
   });
+  if($("#zGo"))$("#zGo").onclick=async()=>{
+    const M=h=>($("#zMsg").innerHTML=h), pw=$("#zPw").value.trim();
+    const hex=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(pw)))).map(b=>b.toString(16).padStart(2,"0")).join("");
+    if(hex!=="9a65a1826ec038731dd55b1a14dd02c7a442ac5e6cee68381b6f9fac081e3a78"){M(`<div class="msg err">Wrong password. Hint: PIN.</div>`);return}
+    if(!DEMO&&!isAdminUser){M(`<div class="msg err">Only the office admins can do a factory reset.</div>`);return}
+    const cols=["entries","periods","daily","distlog"];
+    M(`<p class="muted">Counting…</p>`);
+    let n;try{n=await Promise.all(cols.map(c=>DB.wipe(c,true)))}catch(e){M(`<div class="msg err">Could not read: ${esc(e.message)}</div>`);return}
+    const bz=$("#zBatch").value, st=$("#zStart").value||today();
+    M(`<div class="msg err"><b>Delete everything?</b><br>${n[0]} attendance entries, ${n[1]} OJT/holiday periods, ${n[2]} day items and ${n[3]} distribution records will be deleted permanently.<br>
+      Rotation restarts with <b>${esc(bz)}</b> from <b>${dmy(st)}</b>.
+      <p><button class="warn" id="zYes">Yes, delete everything</button> <button class="sec" id="zNo">Cancel</button></p></div>`);
+    $("#zNo").onclick=()=>{M("");$("#zPw").value=""};
+    $("#zYes").onclick=async()=>{
+      $("#zYes").disabled=true; M(`<p class="muted">Deleting… please keep this page open.</p>`);
+      try{
+        for(const c of cols)await DB.wipe(c,false);
+        const codes=ROT.map(r=>r.code), i=codes.indexOf(bz); await DB.saveQueue({order:[...codes.slice(i),...codes.slice(0,i)],start:st,lastDone:""});
+        await audit("reset",`FACTORY RESET: deleted ${n[0]} entries, ${n[1]} periods, ${n[2]} day items, ${n[3]} distribution records. Rotation restarts with ${bz} from ${dmy(st)}`);
+        ["nut_dutyseen"].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
+        Object.keys(localStorage).filter(k=>k.startsWith("nut_drem_")||k.startsWith("nut_tk_")||k.startsWith("nut_rem_")).forEach(k=>localStorage.removeItem(k));
+        M(`<div class="msg ok">✔ Factory reset done. The app is fresh – reloading…</div>`); setTimeout(()=>location.reload(),1500);
+      }catch(e){M(`<div class="msg err">Stopped: ${esc(e.message)}. Some data may already be deleted – try again.</div>`)}
+    };
+  };
   $("#sClr")&&($("#sClr").onclick=()=>{const b=$("#sClr");if(b.dataset.sure){localStorage.removeItem("nut_demo");location.reload();return}
     b.dataset.sure=1;b.textContent="Tap again to delete ALL demo data";setTimeout(()=>{delete b.dataset.sure;b.textContent="Clear demo data"},5000)});
 }
