@@ -1,7 +1,7 @@
 // ITI Nutrition – service worker: makes the app installable and opens it quickly.
 // Always tries the network first, so a new index.html on GitHub is picked up immediately.
 // Firebase / Google requests are never touched (other websites pass straight through).
-const CACHE = "iti-nutrition-v2";
+const CACHE = "iti-nutrition-v3";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener("activate", e => {
@@ -14,4 +14,22 @@ self.addEventListener("fetch", e => {
     fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); } return r; })
       .catch(() => caches.match(e.request).then(r => r || caches.match("./index.html")))
   );
+});
+
+// ---- push reminders (sent by the Apps Script through Firebase Cloud Messaging) ----
+self.addEventListener("push", e => {
+  let j = {}; try { j = e.data ? e.data.json() : {}; } catch (x) {}
+  const d = j.data || {}, n = j.notification || {};
+  const title = d.title || n.title || "Nutrition attendance";
+  const body = d.body || n.body || "Please enter today's trainee count.";
+  const url = d.url || "./";
+  e.waitUntil(self.registration.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", tag: d.tag || "nut-reminder", renotify: true, requireInteraction: true, data: { url } }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { if (c.url.startsWith(self.registration.scope)) { c.focus(); return c.navigate ? c.navigate(url) : null; } }
+    return self.clients.openWindow(url);
+  }));
 });
