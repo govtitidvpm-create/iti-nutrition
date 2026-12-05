@@ -264,7 +264,9 @@ const stored=x=>{const o={...x};delete o.menu;delete o.defaultItem;delete o.item
 const WDAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 /* ---- item rotation: items are given in a fixed order; only days with attendance count; a changed item continues from what was given ---- */
 const ITEMON=()=>!!(S.rot&&S.rot.on&&S.rot.order&&S.rot.order.length);
-const HOL=d=>(S.holidays||{})[d];
+/* holiday name for a date, or undefined on a working day. Saturdays/Sundays are holidays by default unless marked as a working day. */
+const wkOff=d=>{const w=new Date(d+"T00:00:00").getDay(),o=S.weekendOff||{};return (w===6&&o.sat!==false)||(w===0&&o.sun!==false)};
+const HOL=d=>{const H=S.holidays||{};if(H[d]!==undefined)return H[d];if((S.workdays||{})[d])return undefined;return wkOff(d)?WDAYS[new Date(d+"T00:00:00").getDay()]:undefined};
 const holBanner=d=>HOL(d)!==undefined?`<div class="msg info" style="font-size:16px">🎉 <b>${dmy(d)} is a holiday</b>${HOL(d)?" – "+esc(HOL(d)):""}. No attendance entry is needed.</div>`:"";
 /* item for a date, from the recorded day items (daily docs). Returns "" when rotation is off. */
 function rotItemFrom(date,dailyList){
@@ -485,7 +487,7 @@ async function vEntry(){
     const sat=c?c.sat===true:false, tm0=(c&&c.shift===shift&&c.custom)?c.tm:calTime(shift);
     el.innerHTML=`<p style="margin:4px 0">For <b>${esc(trName(tr))} – shift ${shift}</b> (entry closes <b>${cutoff(S,shift)}</b>)</p>
       <div class="row"><div><label>Reminder time</label><input type="time" id="cTm" value="${tm0}"></div></div>
-      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cSat" style="width:20px;height:20px" ${sat?"checked":""}> Include Saturdays</label>
+      <label style="display:${S.weekendOff?.sat!==false?"none":"flex"};align-items:center;gap:8px"><input type="checkbox" id="cSat" style="width:20px;height:20px" ${sat&&S.weekendOff?.sat===false?"checked":""}> Include Saturdays</label>
       <div id="cErr"></div>
       <p><button id="cIcs">📅 Add reminder (iPhone / any calendar)</button></p>
       <p><a id="cG" target="_blank" rel="noopener" style="display:inline-block;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:9px 14px;color:#1f2937;text-decoration:none;font-weight:600">Open in Google Calendar (Android)</a></p>
@@ -909,7 +911,9 @@ async function vSettings(){
    <textarea id="sTr" rows="14">${esc(S.trades)}</textarea>
    <p><button id="sSave">Save settings</button></p><div id="sMsg"></div></div>
    <div class="card"><h2>🗓 Holiday calendar</h2>
-     <p class="muted">Tap a date to mark or unmark it as a holiday. On a holiday no entry is needed, reminders and distribution alerts are not shown, and the day is skipped in the Missing report.</p>
+     <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="hSat" style="width:20px;height:20px" ${S.weekendOff.sat!==false?"checked":""}> All Saturdays are holidays</label>
+     <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="hSun" style="width:20px;height:20px" ${S.weekendOff.sun!==false?"checked":""}> All Sundays are holidays</label>
+     <p class="muted">Select dates to mark them as holidays – or select a Saturday/Sunday to make it a working day. On a holiday no entry is needed, reminders and distribution alerts are not shown, and the day is skipped in the Missing report.</p>
      <div id="hCal"></div><div id="hEdit"></div><div id="hList"></div></div>
    <div class="card"><h2>💾 Backup – download all data</h2>
      <p class="muted">Keep an office copy outside Firebase. Each button saves one Excel/CSV file for the dates chosen. Suggested: download every month.</p>
@@ -936,34 +940,46 @@ async function vSettings(){
   let hm=today().slice(0,7), hSel=new Set();
   const saveHol=async(msg)=>{await DB.saveSettings({...stored(S)});await audit("settings",msg);drawH()};
   const drawH=()=>{
-    const [y,m]=hm.split("-").map(Number), first=new Date(y,m-1,1), days=new Date(y,m,0).getDate(), H=S.holidays||{};
+    const [y,m]=hm.split("-").map(Number), first=new Date(y,m-1,1), days=new Date(y,m,0).getDate(), H=S.holidays||{}, W=S.workdays||{};
     let cells="";for(let i=0;i<first.getDay();i++)cells+="<td></td>";
-    for(let d=1;d<=days;d++){const ds=`${hm}-${String(d).padStart(2,"0")}`, h=H[ds]!==undefined, sun=new Date(y,m-1,d).getDay()===0;
-      cells+=`<td data-hd="${ds}" style="text-align:center;cursor:pointer;padding:8px 0;border-radius:8px;${h?"background:var(--r);color:#fff;font-weight:700":sun?"color:var(--r)":""}${ds===today()?";outline:2px solid var(--g)":""}${hSel.has(ds)?";box-shadow:inset 0 0 0 3px var(--o);font-weight:700":""}">${d}</td>`;
+    for(let d=1;d<=days;d++){const ds=`${hm}-${String(d).padStart(2,"0")}`, h=H[ds]!==undefined, wk=!h&&HOL(ds)!==undefined, wd=!!W[ds];
+      cells+=`<td data-hd="${ds}" style="text-align:center;cursor:pointer;padding:8px 0;border-radius:8px;${h?"background:var(--r);color:#fff;font-weight:700":wk?"background:#f6d5d1;color:#8a1f14":wd?"background:var(--g2);color:var(--g);font-weight:700":""}${ds===today()?";outline:2px solid var(--g)":""}${hSel.has(ds)?";box-shadow:inset 0 0 0 3px var(--o);font-weight:700":""}">${d}</td>`;
       if((first.getDay()+d)%7===0)cells+="</tr><tr>"}
     $("#hCal").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0"><button class="sec sm" id="hPrev">◀</button><b>${first.toLocaleString("en-IN",{month:"long",year:"numeric"})}</b><button class="sec sm" id="hNext">▶</button></div>
       <table style="width:100%;table-layout:fixed"><thead><tr>${["S","M","T","W","T","F","S"].map(x=>`<th style="text-align:center">${x}</th>`).join("")}</tr></thead><tbody><tr>${cells}</tr></tbody></table>`;
     $("#hPrev").onclick=()=>{const d=new Date(y,m-2,1);hm=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;drawH()};
     $("#hNext").onclick=()=>{const d=new Date(y,m,1);hm=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;drawH()};
     document.querySelectorAll("[data-hd]").forEach(c=>c.onclick=()=>{const d=c.dataset.hd;hSel.has(d)?hSel.delete(d):hSel.add(d);drawH()});
-    const sel=[...hSel].sort(), toAdd=sel.filter(d=>H[d]===undefined), toDel=sel.filter(d=>H[d]!==undefined);
+    const sel=[...hSel].sort(), toDel=sel.filter(d=>H[d]!==undefined), toWork=sel.filter(d=>H[d]===undefined&&HOL(d)!==undefined),
+      toUnwork=sel.filter(d=>W[d]&&wkOff(d)), toAdd=sel.filter(d=>HOL(d)===undefined&&!(W[d]&&wkOff(d)));
     if(!sel.length)$("#hEdit").innerHTML=`<p class="muted" style="margin:6px 0">Tap one or more dates to select them (tap again to unselect), then mark them together.</p>`;
     else{
       const L=x=>x.map(d=>`${dmy(d).slice(0,5)} ${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)}`).join(", ");
       $("#hEdit").innerHTML=`<div class="msg info"><b>Selected ${sel.length} date${sel.length>1?"s":""}:</b> ${L(sel)}
         ${toAdd.length?`<label>Holiday name (optional – used for all ${toAdd.length})</label><input id="hName" placeholder="e.g. Onam holidays"><p><button id="hAdd">Mark ${toAdd.length} as holiday</button></p>`:""}
         ${toDel.length?`<p>${toAdd.length?`Already holidays: ${L(toDel)}<br>`:""}<button class="warn" id="hDel">Remove ${toDel.length} holiday${toDel.length>1?"s":""}</button></p>`:""}
+        ${toWork.length?`<p>Saturday/Sunday holidays: ${L(toWork)}<br><button class="sec" id="hWork">Make ${toWork.length} a working day${toWork.length>1?"s":""}</button></p>`:""}
+        ${toUnwork.length?`<p>Working Saturdays/Sundays: ${L(toUnwork)}<br><button class="sec" id="hUnwork">Make ${toUnwork.length} a holiday again</button></p>`:""}
         <p><button class="sec sm" id="hX">Clear selection</button></p></div>`;
+      if(toWork.length)$("#hWork").onclick=async()=>{S.workdays={...W};toWork.forEach(d=>S.workdays[d]=true);hSel.clear();
+        await saveHol(`Working day(s) set (${toWork.length}): ${toWork.map(dmy).join(", ")}`)};
+      if(toUnwork.length)$("#hUnwork").onclick=async()=>{S.workdays={...W};toUnwork.forEach(d=>delete S.workdays[d]);hSel.clear();
+        await saveHol(`Working day(s) cancelled (${toUnwork.length}): ${toUnwork.map(dmy).join(", ")}`)};
       $("#hX").onclick=()=>{hSel.clear();drawH()};
-      if(toAdd.length)$("#hAdd").onclick=async()=>{const nm=$("#hName").value.trim();S.holidays={...(S.holidays||{})};toAdd.forEach(d=>S.holidays[d]=nm);hSel.clear();
+      if(toAdd.length)$("#hAdd").onclick=async()=>{const nm=$("#hName").value.trim();S.holidays={...(S.holidays||{})};toAdd.forEach(d=>{S.holidays[d]=nm;if(S.workdays)delete S.workdays[d]});hSel.clear();
         await saveHol(`Holidays marked (${toAdd.length}): ${toAdd.map(dmy).join(", ")}${nm?" – "+nm:""}`)};
       if(toDel.length)$("#hDel").onclick=async()=>{S.holidays={...(S.holidays||{})};toDel.forEach(d=>delete S.holidays[d]);hSel.clear();
         await saveHol(`Holidays removed (${toDel.length}): ${toDel.map(dmy).join(", ")}`)};
     }
     const up=Object.entries(H).filter(([d])=>d>=today()).sort();
-    $("#hList").innerHTML=up.length?`<p style="margin:10px 0 4px"><b>Upcoming holidays</b></p>`+up.map(([d,n])=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})${n?" – "+esc(n):""}</div>`).join(""):`<p class="muted">No upcoming holidays marked.</p>`;
+    const wu=Object.keys(W).filter(d=>d>=today()&&wkOff(d)).sort();
+    $("#hList").innerHTML=(up.length?`<p style="margin:10px 0 4px"><b>Upcoming holidays</b> <span class="muted">(besides ${[S.weekendOff.sat!==false&&"Saturdays",S.weekendOff.sun!==false&&"Sundays"].filter(Boolean).join(" & ")||"weekends"})</span></p>`+up.map(([d,n])=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})${n?" – "+esc(n):""}</div>`).join(""):`<p class="muted">No other upcoming holidays marked.</p>`)
+      +(wu.length?`<p style="margin:10px 0 4px"><b>Working Saturdays / Sundays</b></p>`+wu.map(d=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})</div>`).join(""):"")
+      +`<p class="muted" style="font-size:12px">Colours: <span style="background:var(--r);color:#fff;padding:0 5px;border-radius:4px">holiday</span> <span style="background:#f6d5d1;color:#8a1f14;padding:0 5px;border-radius:4px">Sat/Sun holiday</span> <span style="background:var(--g2);color:var(--g);padding:0 5px;border-radius:4px">working Sat/Sun</span></p>`;
   };
   drawH();
+  $("#hSat").onchange=$("#hSun").onchange=async()=>{S.weekendOff={sat:$("#hSat").checked,sun:$("#hSun").checked};
+    await saveHol(`Weekend holidays: Saturdays ${S.weekendOff.sat?"holiday":"working"}, Sundays ${S.weekendOff.sun?"holiday":"working"}`)};
   $("#sSave").onclick=async()=>{
     const order=rOrder.map(x=>x.trim()).filter(Boolean);
     const n={...stored(S),inst:$("#sInst").value,milkPerHead:+$("#sMilk").value,cutoff1:$("#sC1").value,cutoff2:$("#sC2").value,
@@ -1032,7 +1048,7 @@ function setRoleBtn(){
 async function start(){
   S=await DB.getSettings();
   if(!S.rot){const old=S.menu?[...new Set(Object.values(S.menu).map(x=>x.item).filter(Boolean))]:[];S.rot={on:true,order:old.length?old:["Bread","Egg","Banana"],start:today()}}   // first run after the update
-  S.holidays=S.holidays||{};
+  S.holidays=S.holidays||{}; S.workdays=S.workdays||{}; S.weekendOff=S.weekendOff||{sat:true,sun:true};
   S.trades=S.trades.split("\n").map(l=>{const i=l.indexOf("|");const k=l.slice(0,i).trim();return LEGACY[k]?LEGACY[k]+l.slice(i):l}).join("\n"); TRADES=parseTrades(S.trades);
   $("#login").classList.add("hide"); $("#app").classList.remove("hide");
   $("#who").textContent=(user?.email||"")+(DEMO?"":` · ${isAdminUser?"Office":isStaffUser?"Approved staff":"Instructor"}`);
