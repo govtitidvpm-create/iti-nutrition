@@ -259,24 +259,41 @@ document.addEventListener("click",e=>{
 });
 
 /* ------------------------- computing ------------------------- */
-const DEFAULT_MENU={1:{item:"Bread",qty:1},2:{item:"Egg",qty:1},3:{item:"Banana",qty:1},4:{item:"Bread",qty:1},5:{item:"Egg",qty:1}};
+const stored=x=>{const o={...x};delete o.menu;delete o.defaultItem;delete o.items;delete o.itemPerHead;return o};
 const WDAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-/* item + quantity per trainee for a date, from the Mon–Fri menu (Sat/Sun use Friday's); ovItem = one-day item override */
-function menuFor(date,ovItem){
-  const dow=new Date(date+"T00:00:00").getDay(), key=(dow>=1&&dow<=5)?dow:5;
-  const m=(S.menu&&S.menu[key])||{item:"Bread",qty:1};
-  if(ovItem&&ovItem!==m.item){const o=Object.values(S.menu||{}).find(x=>x.item===ovItem);return {item:ovItem,qty:o?o.qty:m.qty}}
-  return {item:m.item,qty:m.qty};
+/* ---- item rotation: items are given in a fixed order; only days with attendance count; a changed item continues from what was given ---- */
+const ITEMON=()=>!!(S.rot&&S.rot.on&&S.rot.order&&S.rot.order.length);
+const HOL=d=>(S.holidays||{})[d];
+const holBanner=d=>HOL(d)!==undefined?`<div class="msg info" style="font-size:16px">🎉 <b>${dmy(d)} is a holiday</b>${HOL(d)?" – "+esc(HOL(d)):""}. No attendance entry is needed.</div>`:"";
+/* item for a date, from the recorded day items (daily docs). Returns "" when rotation is off. */
+function rotItemFrom(date,dailyList){
+  if(!ITEMON())return "";
+  const o=S.rot.order, rec=dailyList.filter(x=>x.item&&x.date<=date&&x.date>=(S.rot.start||"")).sort((a,b)=>a.date.localeCompare(b.date));
+  const own=rec.find(x=>x.date===date); if(own)return own.item;
+  const prev=rec.filter(x=>x.date<date).pop();
+  if(prev){const i=o.indexOf(prev.item);return o[(i+1)%o.length]}
+  return date>=(S.rot.start||"")?o[0]:"";
 }
-function summarize(entries,dailyMap,date){
-  const out={}, mn=menuFor(date,dailyMap[date]?.item);
+async function dayItem(date){
+  if(!ITEMON())return "";
+  const lo=new Date(date+"T00:00:00");lo.setDate(lo.getDate()-200);let from=ymd(lo);if((S.rot.start||"")>from)from=S.rot.start;
+  if(from>date)return "";
+  return rotItemFrom(date,await DB.getDaily(from,date));
+}
+/* fix the item for a day once attendance is entered, so the rotation moves on only on working days */
+async function ensureDayItem(date){
+  try{ if(!ITEMON())return; const dl=await DB.getDaily(date,date); if(dl[0]?.item)return;
+    const it=await dayItem(date); if(it)await DB.setDaily(date,{item:it,itemBy:user?.email||"demo"}) }catch(e){}
+}
+function summarize(entries,dailyMap,date,itemNow){
+  const out={};
   for(const sh of ["1","2"]){
     const es=entries.filter(e=>e.date===date&&e.shift===sh);
     const n=es.reduce((a,e)=>a+(+e.count||0),0);
-    out[sh]={n,milk:n*S.milkPerHead,item:n*mn.qty,subs:es.length};
+    out[sh]={n,milk:n*S.milkPerHead,subs:es.length};
   }
-  out.item=mn.item; out.per=mn.qty;
-  out.n=out[1].n+out[2].n; out.milk=out[1].milk+out[2].milk; out.itemQty=out[1].item+out[2].item;
+  out.item=ITEMON()?(itemNow||dailyMap[date]?.item||""):"";
+  out.n=out[1].n+out[2].n; out.milk=out[1].milk+out[2].milk;
   return out;
 }
 const dailyMapOf=arr=>Object.fromEntries(arr.map(d=>[d.date,d]));
@@ -299,13 +316,13 @@ const slipBox=(date,sm,sh)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐ�
   <div class="sg">സ്വീകരിച്ചത് (ഒപ്പ്): ____________</div></div>`;
 function sheetHtml(date,sm,ents,sh){
   const rows=TRADES.map((t,i)=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
-    return `<tr style="height:34px"><td class="c">${i+1}</td><td>${esc(t.name.toUpperCase())} (${esc(t.id)})</td><td class="c">${e?e.count:""}</td><td class="c">${e?fmt(e.count*S.milkPerHead):""}</td><td class="c">${e?fmt(e.count*sm.per):""}</td><td>${e?esc(e.remarks||""):""}</td></tr>`}).join("");
+    return `<tr style="height:34px"><td class="c">${i+1}</td><td>${esc(t.name.toUpperCase())} (${esc(t.id)})</td><td class="c">${e?e.count:""}</td><td class="c">${e?fmt(e.count*S.milkPerHead):""}</td><td class="c">${e?e.count:""}</td><td>${e?esc(e.remarks||""):""}</td></tr>`}).join("");
   return `<div class="osheet"><table>
     <colgroup><col style="width:9%"><col style="width:37%"><col style="width:12%"><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
     <tr style="height:36px"><th class="ttl" colspan="6">${esc(S.inst)} NUTRITION PROGRAMME</th></tr>
     <tr style="height:32px"><th>DATE</th><th>${dmy(date)}</th><th>SHIFT</th><th>${sh==="1"?"FIRST":"SECOND"}</th><th></th><th></th></tr>
-    <tr style="height:46px"><th>SL NO</th><th>NAME OF TRADE WITH BATCH</th><th>No of Trainees</th><th>Quantity of Milk in litres</th><th>Qty of Bread/ Egg/Banana<div style="font-weight:400;font-size:10px">(${esc(sm.item)})</div></th><th>Remarks</th></tr>
-    ${rows}<tr style="height:34px"><td colspan="2" style="text-align:right;font-weight:700">Total</td><td class="c"><b>${sm[sh].n}</b></td><td class="c"><b>${fmt(sm[sh].milk)}</b></td><td class="c"><b>${fmt(sm[sh].item)}</b></td><td></td></tr></table>
+    <tr style="height:46px"><th>SL NO</th><th>NAME OF TRADE WITH BATCH</th><th>No of Trainees</th><th>Quantity of Milk in litres</th><th>Qty of Bread/ Egg/Banana${sm.item?`<div style="font-weight:400;font-size:10px">(${esc(sm.item)})</div>`:""}</th><th>Remarks</th></tr>
+    ${rows}<tr style="height:34px"><td colspan="2" style="text-align:right;font-weight:700">Total</td><td class="c"><b>${sm[sh].n}</b></td><td class="c"><b>${fmt(sm[sh].milk)}</b></td><td class="c"><b>${sm[sh].n}</b></td><td></td></tr></table>
     <div class="sig">NAME &amp; SIG. OF THE OFFICIAL ______________________ &nbsp; Date: ____ / ____ / ______</div></div>`;
 }
 const phoneFor=()=>S.supplierPhone;   // one supplier for both shifts
@@ -344,7 +361,7 @@ function upHtml(){
 async function updateNotice(){
   await loadQ();
   const n=$("#notice"), d=duty(), mine=ls.get("nut_last",{}).trade;
-  if(dutyHit(d,mine)){n.innerHTML=`🔔 Today is <b>${esc(trName(d.trade))} – batch ${esc(d.code)}</b>'s distribution day. Open the <b>🚚 Distribution</b> tab and tap Complete when done.`;n.classList.remove("hide")}
+  if(HOL(today())===undefined&&dutyHit(d,mine)){n.innerHTML=`🔔 Today is <b>${esc(trName(d.trade))} – batch ${esc(d.code)}</b>'s distribution day. Open the <b>🚚 Distribution</b> tab and tap Complete when done.`;n.classList.remove("hide")}
   else n.classList.add("hide");
 }
 async function go(){
@@ -378,7 +395,7 @@ function showDutyPrompt(d){
 }
 function dutyPrompt(force){
   const d=duty(), tr=$("#eTrade")?.value;
-  if(!dutyHit(d,tr))return;
+  if(HOL(today())!==undefined||!dutyHit(d,tr))return;
   const k=today()+"_"+tr; if(!force&&promptedKeys.has(k))return;
   promptedKeys.add(k); showDutyPrompt(d);
 }
@@ -428,7 +445,7 @@ async function vEntry(){
   $("#eTrade").value=TRADES.find(t=>t.id===last.trade)?last.trade:TRADES[0]?.id;
   const setShift=()=>{document.querySelectorAll("#eShift button").forEach(b=>b.classList.toggle("on",b.dataset.s===shift))};
   const cur=()=>admin?$("#eDate").value:today();
-  const locked=()=>{ if(admin)return false; return nowHM()>cutoff(S,shift) };
+  const locked=()=>{ if(admin)return false; return HOL(cur())!==undefined||nowHM()>cutoff(S,shift) };
   async function refresh(){
     setShift();
     const d=cur(), ents=await DB.getEntries(d,d), tr0=$("#eTrade").value, mine=ents.find(e=>e.id===eid(d,shift,tr0)&&!e.auto), auto=ents.find(e=>e.id===eid(d,shift,tr0)&&e.auto);
@@ -442,14 +459,14 @@ async function vEntry(){
         await audit("period",`${KIND[p.kind]} period removed for ${trName(p.trade)} shift ${p.shift}: ${dmy(p.from)} to ${dmy(p.to)}`,{trade:p.trade,shift:p.shift,from:p.from,to:p.to,kind:p.kind,removed:true});
         refresh()});
     }catch(e){$("#ePList").innerHTML=""}
-    $("#eNote").innerHTML=(auto&&!mine?`<div class="msg info">📅 This batch is on <b>${esc(auto.remarks)}</b> until <b>${dmy(auto.periodTo)}</b> – no daily entry needed. Enter a count below only if the batch is back earlier.</div>`:"")+(locked()?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
+    $("#eNote").innerHTML=holBanner(d)+(auto&&!mine?`<div class="msg info">📅 This batch is on <b>${esc(auto.remarks)}</b> until <b>${dmy(auto.periodTo)}</b> – no daily entry needed. Enter a count below only if the batch is back earlier.</div>`:"")+(locked()&&HOL(d)===undefined?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
       :`<div class="msg info">Entry for shift ${shift} closes at ${cutoff(S,shift)}.${mine?` Already submitted: <b>${mine.count}</b> by <b>${esc(mine.editedByEmail||mine.byEmail||mine.by||"?")}</b> at ${new Date(mine.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Submitting again will <b>replace</b> it.`:""}</div>`);
     $("#eSave").disabled=locked();
-    {const ok=!!mine||!!auto, cls=ok?"green":"red", who=mine?(mine.editedByEmail||mine.byEmail||mine.by||""):"";
+    {const hol=HOL(d)!==undefined&&!mine, ok=!!mine||!!auto||hol, cls=ok?"green":"red", who=mine?(mine.editedByEmail||mine.byEmail||mine.by||""):"";
      document.body.classList.remove("st-red","st-green"); document.body.classList.add("st-"+cls);
      $("#eCard").className="card ent "+cls;
      $("#eState").className="estate "+cls;
-     $("#eState").innerHTML=(auto&&!mine)?`<span style="font-size:26px">📅</span><span>${esc(auto.remarks.toUpperCase())} – NO ENTRY NEEDED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · until ${dmy(auto.periodTo)}</small></span>`:ok?`<span style="font-size:26px">✅</span><span>ATTENDANCE MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · ${mine.count} trainees${who?" · by "+esc(who):""}</small></span>`
+     $("#eState").innerHTML=hol?`<span style="font-size:26px">🎉</span><span>HOLIDAY – NO ENTRY NEEDED<small>${dmy(d)}${HOL(d)?" · "+esc(HOL(d)):""}</small></span>`:(auto&&!mine)?`<span style="font-size:26px">📅</span><span>${esc(auto.remarks.toUpperCase())} – NO ENTRY NEEDED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · until ${dmy(auto.periodTo)}</small></span>`:ok?`<span style="font-size:26px">✅</span><span>ATTENDANCE MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} · ${mine.count} trainees${who?" · by "+esc(who):""}</small></span>`
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");
      if(kind){$("#eSave").className="";$("#eSave").textContent=kind==="other"?"Save remark for these dates":"Save "+KIND[kind]+" period"}}
@@ -508,6 +525,7 @@ async function vEntry(){
         byEmail:prev?(prev.byEmail||prev.by||"?"):me, editedByEmail:prev?me:"", editedAt:prev?now:"", edits:prev?(prev.edits||0)+1:0});
       await audit("entry",prev?`Edited ${trName(trade)} shift ${shift} (${dmy(d)}): ${prev.count} → ${+c}`:`Entered ${trName(trade)} shift ${shift} (${dmy(d)}): ${+c}`,{entryDate:d,trade,shift,old:prev?+prev.count:null,new:+c,late:afterCut});
       remember();
+      ensureDayItem(d);
       $("#eMsg").innerHTML=`<div class="msg ok">✔ Saved: ${esc(trade)} – shift ${shift} – ${+c} trainees (by ${esc(me)})</div>`;
     }catch(err){$("#eMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`}
     $("#eSave").disabled=false; refresh();
@@ -521,14 +539,14 @@ async function vBulk(msgHtml=""){
   bulkDate=bulkDate||today(); bulkShift=bulkShift||(new Date().getHours()<12?"1":"2");
   const date=bulkDate, shift=bulkShift;
   const [allEnts,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
-  const ents=allEnts.filter(e=>e.shift===shift), mn=menuFor(date,dl[0]?.item), item=mn.item;
+  const ents=allEnts.filter(e=>e.shift===shift), item=await dayItem(date);
   const by=Object.fromEntries(ents.filter(e=>!e.auto).map(e=>[e.trade,e])), autoBy=Object.fromEntries(ents.filter(e=>e.auto).map(e=>[e.trade,e]));
   const whoOf=e=>e?(e.editedByEmail||e.byEmail||e.by||"?"):"";
   const name0=ls.get("nut_last",{}).name||user?.displayName||user?.email||"";
   const rows=TRADES.map(t=>{const e=by[t.id];return `<tr data-row="${esc(t.id)}"><td>${esc(t.name)}<div class="muted" style="font-size:11px">${esc(t.id)}</div></td>
       <td><input class="bk" type="number" min="0" max="200" step="1" inputmode="numeric" enterkeyhint="next" data-t="${esc(t.id)}" data-old="${e?e.count:""}" value="${e?e.count:""}" style="width:84px;text-align:center;font-size:18px;font-weight:700;padding:6px"></td>
       <td class="bst" style="font-size:12px"></td></tr>`}).join("");
-  view().innerHTML=`<div class="card"><h2>📝 Bulk entry – all trades at once</h2>
+  view().innerHTML=holBanner(date)+`<div class="card"><h2>📝 Bulk entry – all trades at once</h2>
     <p class="muted">Pick the date and shift, type each trade's present count, then <b>Save all</b>. Rows left empty are skipped. Counts already saved are filled in – change only what is needed.</p>
     <div class="row"><div><label>Date</label><input type="date" id="bDate" value="${date}" max="${today()}"></div>
     <div><label>Shift</label><div class="seg" id="bShift"><button data-s="1" class="${shift==="1"?"on":""}">1st Shift</button><button data-s="2" class="${shift==="2"?"on":""}">2nd Shift</button></div></div>
@@ -556,7 +574,7 @@ async function vBulk(msgHtml=""){
       tr.firstElementChild.style.borderLeft="5px solid "+cls; st.innerHTML=html;
       if(!bad(v))tot+=v!==""?+v:(old!==""?+old:0);
     });
-    $("#bKpi").innerHTML=`<div>Total trainees<b>${tot}</b></div><div>Milk (L)<b>${fmt(tot*S.milkPerHead)}</b></div><div>${esc(item)}<b>${fmt(tot*mn.qty)}</b></div><div>Not entered<b>${miss}</b></div>`;
+    $("#bKpi").innerHTML=`<div>Total trainees<b>${tot}</b></div><div>Milk (L)<b>${fmt(tot*S.milkPerHead)}</b></div>${item?`<div>Item<b>${esc(item)}</b></div>`:""}<div>Not entered<b>${miss}</b></div>`;
   }
   inputs().forEach((i,ix,a)=>{i.oninput=()=>{$("#bConfirm").innerHTML="";paint()};
     i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();(a[ix+1]||$("#bSave")).focus()}};
@@ -603,7 +621,7 @@ async function vBulk(msgHtml=""){
             {entryDate:date,trade:p.trade,shift,old:prev?+prev.count:null,new:p.count,late:afterCut,bulk:true});
         });
         for(let k=0;k<jobs.length;k+=8)await Promise.all(jobs.slice(k,k+8).map(f=>f()));
-        ls.set("nut_last",{...ls.get("nut_last",{}),name});
+        ls.set("nut_last",{...ls.get("nut_last",{}),name}); await ensureDayItem(date);
         await vBulk(`<div class="msg ok">✔ Saved ${plan.length} count(s) for ${dmy(date)} – shift ${shift} (by ${esc(me)}).${afterCut?" Marked as late (after the cut-off).":""}</div>`);
       }catch(err){$("#bMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`;$("#bOk")&&($("#bOk").disabled=false)}
     };
@@ -616,7 +634,7 @@ async function vDist(){
   await loadQ();
   const date=today(), admin=isAdmin();
   const [ents,dl,logs]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date),DB.getLogs(date,date)]);
-  const mn=menuFor(date,dl[0]?.item), item=mn.item, last=ls.get("nut_last",{}), d0=duty();
+  const item=ITEMON()?rotItemFrom(date,await DB.getDaily((()=>{const x=new Date(date+"T00:00:00");x.setDate(x.getDate()-200);const f=ymd(x);return (S.rot.start||"")>f?S.rot.start:f})(),date)):"", last=ls.get("nut_last",{}), d0=duty();
   const rotTrades=TRADES.filter(t=>ROT.some(r=>r.trade===t.id));
   let selTrade=d0?.trade||ls.get("nut_dtrade",null)||last.trade;   // today's duty trade first (until distribution is done), else the trade remembered on this device
   if(!rotTrades.find(t=>t.id===selTrade))selTrade=rotTrades[0]?.id;
@@ -626,7 +644,7 @@ async function vDist(){
     <label>Your trade</label><select id="dTrade">${rotTrades.map(t=>`<option value="${esc(t.id)}" ${t.id===selTrade?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
     <label>Batch</label><select id="dBatch"></select>
     <label>Your name</label><input id="dName" value="${esc(last.name||"")}">
-    <label>Item given today</label><select id="dItemSel">${[...new Set([item,...Object.values(S.menu||{}).map(x=>x.item)])].map(i=>`<option ${i===item?"selected":""}>${esc(i)}</option>`).join("")}</select>
+    ${item?`<label>Item given today</label><select id="dItemSel">${[...new Set([item,...S.rot.order])].map(i=>`<option ${i===item?"selected":""}>${esc(i)}</option>`).join("")}</select>`:""}
     <div id="dItemNote"></div>
     <div id="dInfo"></div><div id="dList"></div><div id="dMsg"></div>
   </div>
@@ -642,8 +660,8 @@ async function vDist(){
     drawList();
   }
   function drawList(){
-    const selItem=$("#dItemSel").value, smn=menuFor(date,selItem);
-    $("#dItemNote").innerHTML=selItem!==item?`<div class="msg info">Planned item today was <b>${esc(item)}</b>. On Complete, today's item will be changed to <b>${esc(selItem)}</b> in the reports and supplier totals.</div>`:"";
+    const selItem=$("#dItemSel")?.value||"";
+    $("#dItemNote").innerHTML=selItem&&selItem!==item?`<div class="msg info">Planned item today was <b>${esc(item)}</b>. On Complete, today's item will be changed to <b>${esc(selItem)}</b> in the reports and supplier totals.</div>`:"";
     const batch=$("#dBatch").value; if(!batch){$("#dList").innerHTML="";return}
     const key=`nut_tk_${date}_${batch}`, ticked=new Set(ls.get(key,[]));
     const done=logs.find(l=>l.batch===batch);
@@ -658,10 +676,10 @@ async function vDist(){
     if(!done&&Q.lastDone===date)info=`<div class="msg info">Today's distribution is already completed${logs[0]?` (${esc(logs[0].batch)})`:""}. ${admin?"Office can still record another batch if needed.":"No other batch needs to distribute today."}</div>`;
     $("#dInfo").innerHTML=info;
     const tm=rows.reduce((a,t)=>a+by[t.id],0);
-    $("#dList").innerHTML=`<h3 style="margin:14px 0 6px">Checklist – ${dmy(date)} (${esc(selItem)})</h3>
-      <div class="scroll"><table><thead><tr><th style="width:44px">✔</th><th>Trade</th><th class="n">Trainees</th><th class="n">Milk (L)</th><th class="n">${esc(selItem)}</th></tr></thead><tbody>
-      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td><td class="n">${fmt(by[t.id]*smn.qty)}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">No attendance entered yet today.</td></tr>`}
-      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td><td class="n">${fmt(tm*smn.qty)}</td></tr></tbody></table></div>
+    $("#dList").innerHTML=`<h3 style="margin:14px 0 6px">Checklist – ${dmy(date)}${selItem?` (${esc(selItem)})`:""}</h3>
+      <div class="scroll"><table><thead><tr><th style="width:44px">✔</th><th>Trade</th><th class="n">Trainees</th><th class="n">Milk (L)</th></tr></thead><tbody>
+      ${rows.map(t=>`<tr><td><input type="checkbox" style="width:22px;height:22px" data-tr="${esc(t.id)}" ${ticked.has(t.id)?"checked":""} ${done||blocked?"disabled":""}></td><td>${esc(t.name)}</td><td class="n">${by[t.id]}</td><td class="n">${fmt(by[t.id]*S.milkPerHead)}</td></tr>`).join("")||`<tr><td colspan="4" class="muted">No attendance entered yet today.</td></tr>`}
+      <tr class="tot"><td></td><td>TOTAL</td><td class="n">${tm}</td><td class="n">${fmt(tm*S.milkPerHead)}</td></tr></tbody></table></div>
       ${waiting.length?`<p class="muted">Attendance not yet entered: ${waiting.map(t=>esc(t.id)).join(", ")}</p>`:""}
       <p><button class="sec sm" id="dAll" ${done||blocked?"disabled":""}>Tick all</button> <button id="dDone" style="width:100%;font-size:18px;padding:14px;margin-top:8px" ${done||blocked?"disabled":""}>Complete distribution</button></p>`;
     document.querySelectorAll("[data-tr]").forEach(c=>c.onchange=()=>ls.set(key,[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr)));
@@ -673,7 +691,7 @@ async function vDist(){
       const tr=ROTMAP[batch]?.trade;
       $("#dMsg").innerHTML=`<div class="msg ${un.length?"err":"info"}" style="font-size:16px"><b>Confirm distribution</b>
         <div style="margin:8px 0;line-height:1.7">Distributor: <b>${esc(trName(tr))}</b><br>Batch: <b style="font-size:20px">${esc(batch)}</b><br>
-        Item: <b>${esc(selItem)}</b> – ${fmt(tm*smn.qty)} · Milk ${fmt(tm*S.milkPerHead)} L for ${tm} trainees<br>By: <b>${esc(name)}</b></div>
+        ${selItem?`Item: <b>${esc(selItem)}</b> for ${tm} trainees · `:`${tm} trainees · `}Milk ${fmt(tm*S.milkPerHead)} L<br>By: <b>${esc(name)}</b></div>
         ${un.length?`<b>Not ticked:</b> ${un.map(i=>esc(trName(i))).join(", ")}<br>
         <label>Reason (optional)</label><input id="dReason" placeholder="e.g. trade absent">
         <label>Type <b>GO</b> to complete anyway</label><input id="dGo" autocomplete="off">`:""}
@@ -692,9 +710,9 @@ async function vDist(){
       if(prior){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(prior.by)} on another phone. Nothing more to do.</div>`;return}
       const tickedIds=[...document.querySelectorAll("[data-tr]")].filter(x=>x.checked).map(x=>x.dataset.tr);
       const dd=duty();
-      if(selItem&&selItem!==item){await DB.setDaily(date,{item:selItem,itemBy:user?.email||name});await audit("item",`Item for ${dmy(date)} changed from ${item} to ${selItem} at distribution (${batch})`)}
-      await audit("distribution",`Distribution completed: ${batch} – ${selItem}${un.length?` (not ticked: ${un.map(trName).join(", ")}${reason?` – ${reason}`:""})`:""}`);
-      await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||item,by:name,at:new Date().toISOString(),ticked:tickedIds,notTicked:un,reason,outOfTurn:!!(dd&&dd.code!==batch)});
+      if(selItem){await DB.setDaily(date,{item:selItem,itemBy:user?.email||name});if(selItem!==item)await audit("item",`Item for ${dmy(date)} changed from ${item} to ${selItem} at distribution (${batch})`)}
+      await audit("distribution",`Distribution completed: ${batch}${selItem?" – "+selItem:""}${un.length?` (not ticked: ${un.map(trName).join(", ")}${reason?` – ${reason}`:""})`:""}`);
+      await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||"",by:name,at:new Date().toISOString(),ticked:tickedIds,notTicked:un,reason,outOfTurn:!!(dd&&dd.code!==batch)});
       Q.order=[...Q.order.filter(c=>c!==batch),batch]; Q.lastDone=date; await DB.saveQueue(Q);
       ls.set("nut_last",{...ls.get("nut_last",{}),name}); try{localStorage.removeItem(key)}catch{}
       await updateNotice(); renderTabs(); await vDist();
@@ -704,7 +722,7 @@ async function vDist(){
       if(again){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(again.by)} on another phone.</div>`;return}
       $("#dMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`;$("#dDone")&&($("#dDone").disabled=false)}
   }
-  $("#dTrade").onchange=fillBatches; $("#dBatch").onchange=drawList; $("#dItemSel").onchange=()=>{$("#dMsg").innerHTML="";drawList()};
+  $("#dTrade").onchange=fillBatches; $("#dBatch").onchange=drawList; $("#dItemSel")&&($("#dItemSel").onchange=()=>{$("#dMsg").innerHTML="";drawList()});
   if(admin)$("#aSave").onclick=async()=>{
     const c=$("#aBatch").value,i=Q.order.indexOf(c);
     Q.order=[...Q.order.slice(i),...Q.order.slice(0,i)]; Q.start=$("#aStart").value||Q.start; Q.lastDone="";
@@ -718,31 +736,33 @@ async function vStatus(){
   const d=today(), ents=await DB.getEntries(d,d);
   const rows=TRADES.map(t=>{const a=ents.find(e=>e.trade===t.id&&e.shift==="1"),b=ents.find(e=>e.trade===t.id&&e.shift==="2");
     const p=e=>e?{html:`<span class="pill ${e.auto?"late":"ok"}">${e.auto?esc(autoLbl(e)):e.count}</span>`}:{html:`<span class="pill pend">pending</span>`};return [t.name,p(a),p(b)]});
-  view().innerHTML=`<div class="card"><h2>Today – ${dmy(d)}</h2>${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
+  view().innerHTML=holBanner(d)+`<div class="card"><h2>Today – ${dmy(d)}</h2>${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
 }
 
 /* ---- Dashboard & slip ---- */
 async function vDash(){
   let date=today();
   view().innerHTML=`<div class="card noprint"><div class="row"><div><label>Date</label><input type="date" id="dDate" value="${date}"></div>
-    <div><label>Item today</label><select id="dItem"></select></div></div></div><div id="dBody"></div>`;
+    <div id="dItemW"><label>Item today</label><select id="dItem"></select></div></div></div><div id="dHol"></div><div id="dBody"></div>`;
   const load=async()=>{
     date=$("#dDate").value;
     const [ents,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
-    const dm=dailyMapOf(dl), sm=summarize(ents,dm,date);
-    const items=[...new Set(Object.values(S.menu||{}).map(x=>x.item).concat([sm.item]))];
-    $("#dItem").innerHTML=items.map(i=>`<option ${i===sm.item?"selected":""}>${esc(i)}</option>`).join("");
-    $("#dItem").onchange=async()=>{await DB.setDaily(date,{item:$("#dItem").value});await audit("item",`Item for ${dmy(date)} set to ${$("#dItem").value}`);load()};
+    const dm=dailyMapOf(dl), sm=summarize(ents,dm,date,await dayItem(date));
+    $("#dHol").innerHTML=holBanner(date);
+    $("#dItemW").style.display=ITEMON()?"":"none";
+    if(ITEMON()){const items=[...new Set([sm.item,...S.rot.order].filter(Boolean))];
+      $("#dItem").innerHTML=items.map(i=>`<option ${i===sm.item?"selected":""}>${esc(i)}</option>`).join("");
+      $("#dItem").onchange=async()=>{await DB.setDaily(date,{item:$("#dItem").value,itemBy:user?.email||"office"});await audit("item",`Item for ${dmy(date)} set to ${$("#dItem").value}`);load()};}
     const sec=sh=>{
       const rows=TRADES.map(t=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
-        return [t.name,e?e.count:{html:`<span class="pill pend">pending</span>`},e?fmt(e.count*S.milkPerHead):"",e?fmt(e.count*sm.per):"",
+        return [t.name,e?e.count:{html:`<span class="pill pend">pending</span>`},e?fmt(e.count*S.milkPerHead):"",
           e?{html:`${esc(e.remarks||"")}${e.late?` <span class="pill late">late</span>`:""}`}:""]});
-      rows.push({_tot:1,c:["TOTAL",sm[sh].n,fmt(sm[sh].milk),fmt(sm[sh].item),""]});
+      rows.push({_tot:1,c:["TOTAL",sm[sh].n,fmt(sm[sh].milk),""]});
       return `<div class="card" id="shcard${sh}"><h2>Shift ${sh} – ${sm[sh].subs} of ${TRADES.length} trades submitted</h2>
-        <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div><div>${esc(sm.item)}<b>${fmt(sm[sh].item)}</b></div></div>
+        <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div>${sm.item?`<div>Item<b>${esc(sm.item)}</b></div>`:""}</div>
         ${(()=>{const pend=TRADES.filter(t=>!ents.some(x=>x.trade===t.id&&x.shift===sh));return pend.length?`<div class="msg err noprint"><b>Not entered yet (${pend.length}):</b> ${pend.map(t=>esc(t.name)).join(", ")}</div>`:`<div class="msg ok noprint">✔ All trades have entered shift ${sh}.</div>`})()}
         <p class="noprint"><button class="sec" data-pof="${sh}">🖨 Print office sheet – Shift ${sh}</button></p>
-        ${tbl("dash"+sh,["Trade","Trainees","Milk (L)",sm.item,"Remarks"],rows,{num:[1,2,3]})}</div>`};
+        ${tbl("dash"+sh,["Trade","Trainees","Milk (L)","Remarks"],rows,{num:[1,2]})}</div>`};
     const send=sh=>{
       const st=slipShiftText(date,sm,sh), pend=TRADES.length-sm[sh].subs, none=sm[sh].n===0;
       const btn=`display:inline-block;background:var(--g);color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;text-decoration:none`;
@@ -803,26 +823,25 @@ async function vReports(){
       const block=v=>{
         const es=ents.filter(e=>e.date===v), sm=summarize(es,dm,v);
         const rows=TRADES.map(t=>{const x=es.find(e=>e.trade===t.id&&e.shift==="1"),c=es.find(e=>e.trade===t.id&&e.shift==="2");
-          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),fmt(tot*sm.per),whoTxt(x),whoTxt(c),[x?.remarks&&"S1: "+x.remarks,c?.remarks&&"S2: "+c.remarks].filter(Boolean).join("; ")]});
-        rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),fmt(sm.itemQty),"","",""]});
-        return `<div class="card"><h2>Daily report – ${dmy(v)} (${esc(sm.item)})</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)",sm.item,"Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5]})}</div>`};
+          const n1=x?x.count:"–",n2=c?c.count:"–",tot=(x?.count||0)+(c?.count||0);return [t.name,n1,n2,tot,fmt(tot*S.milkPerHead),whoTxt(x),whoTxt(c),[x?.remarks&&"S1: "+x.remarks,c?.remarks&&"S2: "+c.remarks].filter(Boolean).join("; ")]});
+        rows.push({_tot:1,c:["TOTAL",sm[1].n,sm[2].n,sm.n,fmt(sm.milk),"","",""]});
+        return `<div class="card"><h2>Daily report – ${dmy(v)}${sm.item?` (${esc(sm.item)})`:""}</h2>${tbl("daily"+v,["Trade","Shift 1","Shift 2","Total","Milk (L)","Shift 1 entered / edited by","Shift 2 entered / edited by","Remarks"],rows,{num:[1,2,3,4,5]})}</div>`};
       b.innerHTML=`<p class="muted">Report for ${rt}. "Entered / edited by" shows the signed-in Gmail; ✎ means it was changed later (by whom, how many times).</p>`+days.map(block).join("");
     }else{
       const [ents,dl]=await Promise.all([DB.getEntries(a,z),DB.getDaily(a,z)]),dm=dailyMapOf(dl);
       const days=[...new Set(ents.filter(e=>!e.auto).map(e=>e.date))].sort();
       if(k==="monthly"){
-        let tn=0,tm=0,ti=0;
-        const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;ti+=s.itemQty;return [dmy(d),s[1].n,s[2].n,s.n,fmt(s.milk),s.item,fmt(s.itemQty)]});
-        const byItem={};days.forEach(d=>{const s=summarize(ents,dm,d);byItem[s.item]=(byItem[s.item]||0)+s.itemQty});
-        rows.push({_tot:1,c:["TOTAL ("+days.length+" days)","","",tn,fmt(tm),Object.entries(byItem).map(([i,q])=>`${i} ${fmt(q)}`).join(", "),fmt(ti)]});
-        b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)","Item","Item qty"],rows,{num:[1,2,3,4,6]})}</div>`;
+        let tn=0,tm=0; const on=ITEMON(), byItem={};
+        const rows=days.map(d=>{const s=summarize(ents,dm,d);tn+=s.n;tm+=s.milk;if(s.item)byItem[s.item]=(byItem[s.item]||0)+1;return [dmy(d),s[1].n,s[2].n,s.n,fmt(s.milk),...(on?[s.item]:[])]});
+        rows.push({_tot:1,c:["TOTAL ("+days.length+" days)","","",tn,fmt(tm),...(on?[Object.entries(byItem).map(([i,q])=>`${i} ${q} day${q>1?"s":""}`).join(", ")]:[])]});
+        b.innerHTML=`<div class="card"><h2>Date-wise summary – ${rt}</h2>${tbl("monthly",["Date","Shift 1","Shift 2","Total","Milk (L)",...(on?["Item"]:[])],rows,{num:[1,2,3,4]})}</div>`;
       }else if(k==="trade"){
         const rows=TRADES.map(t=>{const es=ents.filter(e=>e.trade===t.id&&!e.auto), offd=new Set(ents.filter(e=>e.trade===t.id&&e.auto).map(e=>e.date)).size;const tot=es.reduce((x,e)=>x+e.count,0);
           const dd=new Set(es.map(e=>e.date)).size;return [t.name,dd,tot,dd?fmt(tot/es.length):"–",es.length?Math.max(...es.map(e=>e.count)):"–",fmt(tot*S.milkPerHead),offd||""]});
         b.innerHTML=`<div class="card"><h2>Trade-wise – ${rt}</h2><p class="muted">Average = trainees per submission. Compare with strength / attendance register to spot under- or over-reporting.</p>${tbl("trade",["Trade","Days fed","Total trainees","Avg per entry","Max","Milk (L)","OJT / holiday days"],rows,{num:[1,2,3,4,5,6]})}</div>`;
       }else if(k==="missing"){
         const rows=[];
-        for(const d of days)for(const sh of ["1","2"])for(const t of TRADES){
+        for(const d of days.filter(d=>HOL(d)===undefined))for(const sh of ["1","2"])for(const t of TRADES){
           const e=ents.find(x=>x.date===d&&x.shift===sh&&x.trade===t.id);
           if(!e)rows.push([dmy(d),sh,t.name,{html:`<span class="pill pend">missing</span>`},""]);
           else if(e.late)rows.push([dmy(d),sh,t.name,{html:`<span class="pill late">late</span>`},e.editedByEmail||e.byEmail||e.by||""]);
@@ -834,8 +853,8 @@ async function vReports(){
         b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows)}</div>`;
       }else{
         const logs=(await DB.getLogs(a,z)).sort((x,y)=>(x.at||"").localeCompare(y.at||""));
-        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),l.item||"",l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),(l.notTicked||[]).map(trName).join(", ")||"–",l.reason||"",l.outOfTurn?"yes":""]);
-        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade","Item","Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
+        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),...(ITEMON()?[l.item||""]:[]),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),(l.notTicked||[]).map(trName).join(", ")||"–",l.reason||"",l.outOfTurn?"yes":""]);
+        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Completed by","Time","Not distributed","Reason","Out of turn"],rows)}</div>`;
       }
     }
   }
@@ -851,14 +870,23 @@ async function vSettings(){
 </div>
    <div class="row"><div><label>Shift 1 entry closes at</label><input id="sC1" type="time" value="${S.cutoff1}"></div>
    <div><label>Shift 2 entry closes at</label><input id="sC2" type="time" value="${S.cutoff2}"></div></div>
-   <label>Item &amp; quantity per trainee – Monday to Friday</label>
-   <div class="scroll"><table><thead><tr><th>Day</th><th>Item</th><th>Qty per trainee</th></tr></thead><tbody>
-   ${[1,2,3,4,5].map(d=>`<tr><td>${WDAYS[d]}</td><td><input id="mI${d}" value="${esc(S.menu[d].item)}" placeholder="e.g. Bread / Egg / Banana"></td><td><input id="mQ${d}" type="number" step="0.5" min="0.5" value="${S.menu[d].qty}" style="width:90px"></td></tr>`).join("")}
-   </tbody></table></div><p class="muted">Saturday / Sunday (if any entries are made) use Friday's item. The office can still change a single day's item from the Dashboard.</p>
+   <div class="card" style="background:var(--g2);margin:12px 0">
+     <h2 style="font-size:16px">🍞 Item rotation (bread / egg / banana)</h2>
+     <label style="display:flex;align-items:center;gap:10px;font-size:16px"><input type="checkbox" id="rOn" style="width:22px;height:22px" ${S.rot.on?"checked":""}> Use item rotation</label>
+     <p class="muted" style="margin:4px 0">When off, no item is shown anywhere in the app (only trainee count and milk).</p>
+     <div id="rBox">
+       <label>Starting date (first item is given on this day)</label><input type="date" id="rStart" value="${esc(S.rot.start||today())}">
+       <label>Order of items</label><div id="rList"></div>
+       <p><button class="sec sm" id="rAdd">+ Add item</button></p>
+       <p class="muted">The next item comes only on days when attendance is entered (holidays are skipped). If the distributor gives a different item, the next day continues from what was actually given.</p>
+     </div></div>
    <label>Supplier WhatsApp number (with country code, digits only)</label><input id="sPh" value="${esc(S.supplierPhone)}">
    <label>Trades / batches – one per line as  CODE|Full name  (add batches like EL-A, EL-B if you feed them separately)</label>
    <textarea id="sTr" rows="14">${esc(S.trades)}</textarea>
    <p><button id="sSave">Save settings</button></p><div id="sMsg"></div></div>
+   <div class="card"><h2>🗓 Holiday calendar</h2>
+     <p class="muted">Tap a date to mark or unmark it as a holiday. On a holiday no entry is needed, reminders and distribution alerts are not shown, and the day is skipped in the Missing report.</p>
+     <div id="hCal"></div><div id="hEdit"></div><div id="hList"></div></div>
    <div class="card"><h2>💾 Backup – download all data</h2>
      <p class="muted">Keep an office copy outside Firebase. Each button saves one Excel/CSV file for the dates chosen. Suggested: download every month.</p>
      <div class="row"><div><label>From</label><input type="date" id="bkF" value="${today().slice(0,7)}-01"></div><div><label>To</label><input type="date" id="bkT" value="${today()}"></div></div>
@@ -869,12 +897,51 @@ async function vSettings(){
      <div class="row"><div><label>Gmail address</label><input id="stMail" type="email" placeholder="name@gmail.com"></div><div><label>Name / trade (optional)</label><input id="stName" placeholder="e.g. COPA – Dinoj"></div></div>
      <p><button id="stAdd">Add</button></p><div id="stMsg"></div><div id="stList"></div></div>`}
    ${DEMO?`<div class="card"><h2>Demo data</h2><p class="muted">Demo mode stores data only in this browser.</p><button class="warn" id="sClr">Clear demo data</button></div>`:""}`;
+  let rOrder=[...S.rot.order];
+  const drawR=()=>{
+    $("#rBox").style.display=$("#rOn").checked?"":"none";
+    $("#rList").innerHTML=rOrder.map((it,i)=>`<div style="display:flex;gap:6px;align-items:center;margin:4px 0"><b style="width:22px">${i+1}.</b><input data-ri="${i}" value="${esc(it)}" style="flex:1">
+      <button class="sec sm" data-up="${i}" ${i===0?"disabled":""}>↑</button><button class="sec sm" data-dn="${i}" ${i===rOrder.length-1?"disabled":""}>↓</button><button class="sec sm" data-rx="${i}">✕</button></div>`).join("")||`<p class="muted">No items – add at least one.</p>`;
+    document.querySelectorAll("[data-ri]").forEach(x=>x.oninput=()=>{rOrder[+x.dataset.ri]=x.value});
+    document.querySelectorAll("[data-up]").forEach(x=>x.onclick=()=>{const i=+x.dataset.up;[rOrder[i-1],rOrder[i]]=[rOrder[i],rOrder[i-1]];drawR()});
+    document.querySelectorAll("[data-dn]").forEach(x=>x.onclick=()=>{const i=+x.dataset.dn;[rOrder[i+1],rOrder[i]]=[rOrder[i],rOrder[i+1]];drawR()});
+    document.querySelectorAll("[data-rx]").forEach(x=>x.onclick=()=>{rOrder.splice(+x.dataset.rx,1);drawR()});
+  };
+  $("#rOn").onchange=drawR; $("#rAdd").onclick=()=>{rOrder.push("");drawR();document.querySelector(`[data-ri="${rOrder.length-1}"]`)?.focus()}; drawR();
+  /* holiday calendar */
+  let hm=today().slice(0,7), hSel=null;
+  const saveHol=async(msg)=>{await DB.saveSettings({...stored(S)});await audit("settings",msg);drawH()};
+  const drawH=()=>{
+    const [y,m]=hm.split("-").map(Number), first=new Date(y,m-1,1), days=new Date(y,m,0).getDate(), H=S.holidays||{};
+    let cells="";for(let i=0;i<first.getDay();i++)cells+="<td></td>";
+    for(let d=1;d<=days;d++){const ds=`${hm}-${String(d).padStart(2,"0")}`, h=H[ds]!==undefined, sun=new Date(y,m-1,d).getDay()===0;
+      cells+=`<td data-hd="${ds}" style="text-align:center;cursor:pointer;padding:8px 0;border-radius:8px;${h?"background:var(--r);color:#fff;font-weight:700":sun?"color:var(--r)":""}${ds===today()?";outline:2px solid var(--g)":""}${ds===hSel?";box-shadow:inset 0 0 0 3px var(--o)":""}">${d}</td>`;
+      if((first.getDay()+d)%7===0)cells+="</tr><tr>"}
+    $("#hCal").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0"><button class="sec sm" id="hPrev">◀</button><b>${first.toLocaleString("en-IN",{month:"long",year:"numeric"})}</b><button class="sec sm" id="hNext">▶</button></div>
+      <table style="width:100%;table-layout:fixed"><thead><tr>${["S","M","T","W","T","F","S"].map(x=>`<th style="text-align:center">${x}</th>`).join("")}</tr></thead><tbody><tr>${cells}</tr></tbody></table>`;
+    $("#hPrev").onclick=()=>{const d=new Date(y,m-2,1);hm=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;drawH()};
+    $("#hNext").onclick=()=>{const d=new Date(y,m,1);hm=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;drawH()};
+    document.querySelectorAll("[data-hd]").forEach(c=>c.onclick=()=>{hSel=c.dataset.hd;drawH()});
+    if(hSel){const h=H[hSel]!==undefined;
+      $("#hEdit").innerHTML=`<div class="msg info"><b>${dmy(hSel)} (${WDAYS[new Date(hSel+"T00:00:00").getDay()]})</b>${h?` is a holiday${H[hSel]?" – "+esc(H[hSel]):""}.<p><button class="warn" id="hDel">Remove holiday</button> <button class="sec" id="hX">Close</button></p>`:
+        `<label>Holiday name (optional)</label><input id="hName" placeholder="e.g. Christmas"><p><button id="hAdd">Mark as holiday</button> <button class="sec" id="hX">Close</button></p>`}</div>`;
+      $("#hX").onclick=()=>{hSel=null;drawH()};
+      if(h)$("#hDel").onclick=async()=>{const d0=hSel;delete S.holidays[d0];hSel=null;await saveHol(`Holiday removed: ${dmy(d0)}`)};
+      else $("#hAdd").onclick=async()=>{const d0=hSel,nm=$("#hName").value.trim();S.holidays={...(S.holidays||{}),[d0]:nm};hSel=null;await saveHol(`Holiday marked: ${dmy(d0)}${nm?" – "+nm:""}`)};
+    }else $("#hEdit").innerHTML="";
+    const up=Object.entries(H).filter(([d])=>d>=today()).sort();
+    $("#hList").innerHTML=up.length?`<p style="margin:10px 0 4px"><b>Upcoming holidays</b></p>`+up.map(([d,n])=>`<div>• ${dmy(d)} (${WDAYS[new Date(d+"T00:00:00").getDay()].slice(0,3)})${n?" – "+esc(n):""}</div>`).join(""):`<p class="muted">No upcoming holidays marked.</p>`;
+  };
+  drawH();
   $("#sSave").onclick=async()=>{
-    const n={inst:$("#sInst").value,milkPerHead:+$("#sMilk").value,cutoff1:$("#sC1").value,cutoff2:$("#sC2").value,
-      menu:Object.fromEntries([1,2,3,4,5].map(d=>[d,{item:$("#mI"+d).value.trim(),qty:+$("#mQ"+d).value}])),supplierPhone:$("#sPh").value.replace(/\D/g,""),trades:$("#sTr").value};
+    const order=rOrder.map(x=>x.trim()).filter(Boolean);
+    const n={...stored(S),inst:$("#sInst").value,milkPerHead:+$("#sMilk").value,cutoff1:$("#sC1").value,cutoff2:$("#sC2").value,
+      rot:{on:$("#rOn").checked,order,start:$("#rStart").value},supplierPhone:$("#sPh").value.replace(/\D/g,""),trades:$("#sTr").value};
     const bad=[];
     if(!(n.milkPerHead>0&&n.milkPerHead<=2))bad.push("Milk per trainee must be between 0 and 2 litres");
-    [1,2,3,4,5].forEach(d=>{const m=n.menu[d];if(!m.item)bad.push(WDAYS[d]+": enter the item");if(!(m.qty>0))bad.push(WDAYS[d]+": quantity must be more than 0")});
+    if(n.rot.on&&!order.length)bad.push("Item rotation: add at least one item");
+    if(n.rot.on&&!n.rot.start)bad.push("Item rotation: choose the starting date");
+    if(new Set(order.map(x=>x.toLowerCase())).size!==order.length)bad.push("Item rotation: the same item is listed twice");
     if(!n.cutoff1||!n.cutoff2)bad.push("Both cut-off times are needed");
     if(n.supplierPhone.length<10)bad.push("Supplier number looks too short");
     const tl=parseTrades(n.trades), ids=tl.map(t=>t.id);
@@ -882,7 +949,7 @@ async function vSettings(){
     const dup=ids.filter((x,i)=>ids.indexOf(x)!==i); if(dup.length)bad.push("Duplicate trade codes: "+[...new Set(dup)].join(", "));
     const lost=[...new Set(ROT.map(r=>r.trade))].filter(t=>!ids.includes(t));
     if(bad.length){$("#sMsg").innerHTML=`<div class="msg err">Not saved:<br>• ${bad.map(esc).join("<br>• ")}</div>`;return}
-    await DB.saveSettings(n); await audit("settings",`Settings saved (milk ${n.milkPerHead} L, menu ${[1,2,3,4,5].map(d=>WDAYS[d].slice(0,3)+" "+n.menu[d].item+" x"+n.menu[d].qty).join(", ")}, cut-offs ${n.cutoff1}/${n.cutoff2})`); S=n; TRADES=parseTrades(S.trades); $("#sMsg").innerHTML=`<div class="msg ok">Saved ✔</div>`+(lost.length?`<div class="msg err">⚠ These rotation trade codes are no longer in the trade list, so their batches will not get notifications: ${lost.map(esc).join(", ")}</div>`:"");
+    await DB.saveSettings(n); await audit("settings",`Settings saved (milk ${n.milkPerHead} L, item rotation ${n.rot.on?order.join(" → ")+" from "+dmy(n.rot.start):"off"}, cut-offs ${n.cutoff1}/${n.cutoff2})`); S=n; TRADES=parseTrades(S.trades); $("#sMsg").innerHTML=`<div class="msg ok">Saved ✔</div>`+(lost.length?`<div class="msg err">⚠ These rotation trade codes are no longer in the trade list, so their batches will not get notifications: ${lost.map(esc).join(", ")}</div>`:"");
   };
   if(!DEMO){
     const draw=async()=>{const l=(await DB.listStaff()).sort((a,b)=>a.email.localeCompare(b.email));
@@ -901,9 +968,9 @@ async function vSettings(){
       let head,rows;
       if(k==="entries"){
         const [es,dl]=await Promise.all([DB.getEntries(f,t),DB.getDaily(f,t)]), dm=dailyMapOf(dl);
-        head=["Date","Day","Shift","Trade code","Trade","Trainees","Milk (L)","Item","Item qty","Remarks","Type","Late","Entered by","Edited by","Edits","Saved at"];
-        rows=es.sort((a,b)=>(a.date+a.shift+a.trade).localeCompare(b.date+b.shift+b.trade)).map(e=>{const mn=menuFor(e.date,dm[e.date]?.item);
-          return [dmy(e.date),WDAYS[new Date(e.date+"T00:00:00").getDay()],e.shift,e.trade,trName(e.trade),e.count,fmt(e.count*S.milkPerHead),mn.item,fmt(e.count*mn.qty),e.remarks||"",e.auto?"auto (period)":"entry",e.late?"yes":"",e.byEmail||e.by||"",e.editedByEmail||"",e.edits||0,e.at?new Date(e.at).toLocaleString():""]});
+        head=["Date","Day","Shift","Trade code","Trade","Trainees","Milk (L)","Item","Remarks","Type","Late","Entered by","Edited by","Edits","Saved at"];
+        rows=es.sort((a,b)=>(a.date+a.shift+a.trade).localeCompare(b.date+b.shift+b.trade)).map(e=>{
+          return [dmy(e.date),WDAYS[new Date(e.date+"T00:00:00").getDay()],e.shift,e.trade,trName(e.trade),e.count,fmt(e.count*S.milkPerHead),dm[e.date]?.item||"",e.remarks||"",e.auto?"auto (period)":"entry",e.late?"yes":"",e.byEmail||e.by||"",e.editedByEmail||"",e.edits||0,e.at?new Date(e.at).toLocaleString():""]});
       }else if(k==="periods"){
         head=["Type","Trade","Shift","From","To","Remark","Set by","Saved at"];
         rows=(await DB.getPeriods(f,t)).sort((a,b)=>a.from.localeCompare(b.from)).map(p=>[KIND[p.kind],trName(p.trade),p.shift,dmy(p.from),dmy(p.to),p.note||"",p.byEmail||p.by||"",p.at?new Date(p.at).toLocaleString():""]);
@@ -933,7 +1000,8 @@ function setRoleBtn(){
 }
 async function start(){
   S=await DB.getSettings();
-  if(!S.menu||!S.menu[1])S.menu=S.defaultItem?Object.fromEntries([1,2,3,4,5].map(d=>[d,{item:S.defaultItem,qty:S.itemPerHead||1}])):JSON.parse(JSON.stringify(DEFAULT_MENU));   // older saved settings keep their old item/qty
+  if(!S.rot){const old=S.menu?[...new Set(Object.values(S.menu).map(x=>x.item).filter(Boolean))]:[];S.rot={on:true,order:old.length?old:["Bread","Egg","Banana"],start:today()}}   // first run after the update
+  S.holidays=S.holidays||{};
   S.trades=S.trades.split("\n").map(l=>{const i=l.indexOf("|");const k=l.slice(0,i).trim();return LEGACY[k]?LEGACY[k]+l.slice(i):l}).join("\n"); TRADES=parseTrades(S.trades);
   $("#login").classList.add("hide"); $("#app").classList.remove("hide");
   $("#who").textContent=(user?.email||"")+(DEMO?"":` · ${isAdminUser?"Office":isStaffUser?"Approved staff":"Instructor"}`);
@@ -955,7 +1023,7 @@ async function checkReminder(){
     const b=$("#remind"); if(!b||!S)return;
     const last=ls.get("nut_last",{}), tr=last.trade, sh=last.shift;
     const dow=new Date().getDay();
-    if(!tr||!["1","2"].includes(sh)||!TRADES.find(t=>t.id===tr)||dow===0){b.classList.add("hide");return}
+    if(!tr||!["1","2"].includes(sh)||!TRADES.find(t=>t.id===tr)||dow===0||HOL(today())!==undefined){b.classList.add("hide");return}
     const left=minOf(cutoff(S,sh))-minOf(nowHM());
     if(left<0||left>REMIND_MIN){b.classList.add("hide");return}
     const d=today(), done=(await DB.getEntries(d,d)).some(e=>e.trade===tr&&e.shift===sh);
