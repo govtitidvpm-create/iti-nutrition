@@ -208,6 +208,7 @@ async function initDB(){
       async saveQueue(q){const d=get();d.queue=q;put(d)},
       async putLog(l){const d=get();d.logs=d.logs||{};if(d.logs[l.id])throw new Error("already completed");d.logs[l.id]=l;put(d)},
       async getLogs(a,b){return Object.values(get().logs||{}).filter(l=>l.date>=a&&l.date<=b)},
+      async updLog(id,o){const d=get();if(d.logs&&d.logs[id]){d.logs[id]={...d.logs[id],...o};put(d)}},
       async getPeriods(a,b){return Object.values(get().periods||{}).filter(p=>p.to>=a&&p.from<=b)},
       async putPeriod(p){const d=get();d.periods=d.periods||{};d.periods[p.id]=p;put(d)},
       async delPeriod(id){const d=get();if(d.periods)delete d.periods[id];put(d)},
@@ -238,6 +239,7 @@ async function initDB(){
     async getQueue(){const s=await F.getDoc(F.doc(fs,"dist","queue"));return normQ(s.exists()?s.data():null)},
     async saveQueue(q){await F.setDoc(F.doc(fs,"dist","queue"),q)},
     async putLog(l){await F.setDoc(F.doc(fs,"distlog",l.id),l)},
+    async updLog(id,o){await F.setDoc(F.doc(fs,"distlog",id),o,{merge:true})},
     async getLogs(a,b){const q=F.query(F.collection(fs,"distlog"),F.where("date",">=",a),F.where("date","<=",b));return (await F.getDocs(q)).docs.map(d=>d.data())},
     async getPeriods(a,b){const q=F.query(F.collection(fs,"periods"),F.where("to",">=",a));return (await F.getDocs(q)).docs.map(d=>d.data()).filter(p=>p.from<=b)},
     async putPeriod(p){await F.setDoc(F.doc(fs,"periods",p.id),p)},
@@ -406,6 +408,7 @@ const whoTxt=e=>e?(e.auto?`auto – ${KIND[e.kind]} period set by ${e.byEmail||e
 
 /* ---- duty prompt (popup with OK) ---- */
 const promptedKeys=new Set();
+let pendingEdit=null;   // office: "Edit count" from a distribution remark
 function showDutyPrompt(d){
   document.querySelector(".modalbg")?.remove();
   const m=document.createElement("div"); m.className="modalbg";
@@ -489,6 +492,11 @@ async function vEntry(){
     if(k){$("#ePerT").textContent=(k==="other"?"Specify":KIND[k])+" – choose the dates"; $("#ePerK").textContent=k==="other"?"the remark you type below":KIND[k]; $("#ePF").value=$("#ePT").value=cur()}
     $("#eMsg").innerHTML=""};
   $("#eTrade").value=TRADES.find(t=>t.id===last.trade)?last.trade:TRADES[0]?.id;
+  let editHint="";
+  if(pendingEdit&&admin){const pe=pendingEdit;pendingEdit=null;$("#eDate").value=pe.date;$("#eTrade").value=pe.trade;
+    const es=(await DB.getEntries(pe.date,pe.date)).filter(e=>e.trade===pe.trade&&!e.auto);
+    if(es.length===1)shift=es[0].shift;
+    editHint=`<div class="msg info">Correcting <b>${esc(trName(pe.trade))}</b> for <b>${dmy(pe.date)}</b>${es.length>1?" – choose the shift":""}. Change the count and tap <b>Update</b>.</div>`;}
   const setShift=()=>{document.querySelectorAll("#eShift button").forEach(b=>b.classList.toggle("on",b.dataset.s===shift))};
   const cur=()=>admin?$("#eDate").value:today();
   const locked=()=>{ if(admin)return false; return HOL(cur())!==undefined||nowHM()>cutoff(S,shift) };
@@ -517,7 +525,7 @@ async function vEntry(){
                               :`<span style="font-size:26px">⛔</span><span>ATTENDANCE NOT MARKED<small>${esc(trName($("#eTrade").value))} · shift ${shift} – enter the count and tap Submit</small></span>`;
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");}
     const du=duty();
-    $("#eDuty").innerHTML=qWarn()+(HOL(today())===undefined&&dutyHit(du,$("#eTrade").value)?`<div class="msg duty ml">🔔 <b>ഇന്ന് നിങ്ങളുടെ distribution ദിവസമാണ്!</b><br>${esc(trName(du.trade))} – batch ${esc(du.code)}. വിതരണം ചെയ്ത ശേഷം 🚚 <b>Distribution</b> tab <b>Complete distribution</b> അമർത്തുക.</div>`:"");
+    $("#eDuty").innerHTML=qWarn();   // the duty message is shown once, in the top bar
     const sub=ents.filter(e=>e.shift===shift);
     $("#eStTitle").textContent=`👁 Shift ${shift} status – ${sub.length} of ${TRADES.length} entered`;
     $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
@@ -626,7 +634,7 @@ async function vEntry(){
     }catch(err){$("#eMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`}
     $("#eSave").disabled=false; refresh();
   };
-  refresh(); dutyPrompt(false);
+  refresh().then(()=>{if(editHint){$("#eMsg").innerHTML=editHint;$("#eCount").focus();$("#eCount").scrollIntoView({block:"center"})}}); if(!editHint)dutyPrompt(false);
 }
 
 /* ---- Bulk entry (office / approved staff): all trades for one date + shift in one table ---- */
@@ -841,7 +849,25 @@ async function vStatus(){
 async function vDash(){
   let date=today();
   view().innerHTML=`<div class="card noprint"><div class="row"><div><label>Date</label><input type="date" id="dDate" value="${date}"></div>
-    <div id="dItemW"><label>Item today</label><select id="dItem"></select></div></div></div><div id="dHol"></div><div id="dBody"></div>`;
+    <div id="dItemW"><label>Item today</label><select id="dItem"></select></div></div></div><div id="dHol"></div><div id="dChk"></div><div id="dBody"></div>`;
+  const drawChk=async()=>{
+    try{
+      const lo=new Date(today()+"T00:00:00");lo.setDate(lo.getDate()-30);
+      const pend=(await DB.getLogs(ymd(lo),today())).filter(l=>!l.checked&&l.remarks&&Object.values(l.remarks).some(Boolean)).sort((a,b)=>(b.at||"").localeCompare(a.at||""));
+      if(!pend.length){$("#dChk").innerHTML="";return}
+      $("#dChk").innerHTML=`<div class="card noprint" style="border:2px solid var(--o);background:#fff8e6"><h2>⚠ Distribution remarks to check (${pend.length})</h2>
+        <p class="muted" style="margin-top:0">The distributor reported a difference. Counts are not changed automatically – correct them if needed, then mark as checked.</p>
+        ${pend.map(l=>`<div style="border-top:1px solid #f1d9a6;padding:8px 0"><b>${dmy(l.date)}</b> · batch ${esc(l.batch)} · by ${esc(l.by||"?")}
+          ${Object.entries(l.remarks).filter(([,v])=>v).map(([t,v])=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><div style="flex:1"><b>${esc(trName(t))}</b>: ${esc(v)}</div>
+            <button class="sec sm" data-ed="${esc(l.date)}|${esc(t)}">Edit count</button></div>`).join("")}
+          <p style="margin:4px 0 0"><button class="sm" data-ck="${esc(l.id)}">✔ Mark as checked</button></p></div>`).join("")}</div>`;
+      document.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>{const [d,t]=b.dataset.ed.split("|");pendingEdit={date:d,trade:t};tab="entry";go()});
+      document.querySelectorAll("[data-ck]").forEach(b=>b.onclick=async()=>{const l=pend.find(x=>x.id===b.dataset.ck);b.disabled=true;
+        await DB.updLog(l.id,{checked:true,checkedBy:user?.email||"office",checkedAt:new Date().toISOString()});
+        await audit("distribution",`Distribution remarks checked: ${l.batch} (${dmy(l.date)})`);drawChk()});
+    }catch(e){$("#dChk").innerHTML=""}
+  };
+  drawChk();
   const load=async()=>{
     date=$("#dDate").value;
     const [ents,dl]=await Promise.all([DB.getEntries(date,date),DB.getDaily(date,date)]);
@@ -992,6 +1018,7 @@ const GUIDE_ADMIN=[
  ["📝 Bulk Entry",`<ol><li>തീയതി, Shift തിരഞ്ഞെടുക്കുക. എല്ലാ trade-ന്റെയും എണ്ണം ഒരേ table-ൽ നൽകാം (Enter = അടുത്ത വരി).</li>
    <li><b>Copy previous working day</b>, <b>Set empty rows to 0</b> ഉപയോഗിക്കാം. <b>Save all</b> → സംഗ്രഹം നോക്കി <b>Confirm &amp; save</b>.</li></ol>`],
  ["📋 Dashboard & Supplier",`<ol><li>ഓരോ shift-ലും entry ചെയ്യാത്ത trade-കളുടെ list (<b>Not entered yet</b>) കാണാം.</li>
+   <li><b>⚠ Distribution remarks to check</b>: distributor വ്യത്യാസം രേഖപ്പെടുത്തിയാൽ ഇവിടെ കാണിക്കും. എണ്ണം തനിയെ മാറില്ല – <b>Edit count</b> വഴി ശരിയാക്കി <b>Mark as checked</b> അമർത്തുക.</li>
    <li><b>Send to supplier</b>: ഓരോ shift-നും വെവ്വേറെ <b>📲 WhatsApp</b> – മലയാളത്തിൽ ആകെ കുട്ടികളുടെ എണ്ണം മാത്രം. <b>Print slip</b> – supplier-ന് വലിയ അക്ഷരത്തിൽ.</li>
    <li><b>Print office sheet</b> – പഴയ paper format-ലുള്ള sheet (ഒപ്പിനായി).</li>
    <li>Item rotation ഓൺ ആണെങ്കിൽ <b>Item today</b> മാറ്റാം.</li></ol>`],
