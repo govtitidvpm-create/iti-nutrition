@@ -82,6 +82,11 @@ button.btnred{background:#c0392b}button.btngreen{background:#1a9d63}
 .modalbox h3{margin:0 0 8px;font-size:20px}
 @page{margin:10mm}
 #printArea{display:none}
+.prep{color:#000;font-family:Arial,sans-serif;font-size:11px}.prep .prh{text-align:center;font-weight:700;font-size:15px;margin-bottom:10px}.prep .prh span{font-size:13px;font-weight:600}
+.prep .card{border:0!important;box-shadow:none!important;padding:0!important;margin:0 0 12px!important;background:none!important}.prep h2{font-size:13px;margin:8px 0 6px}
+.prep .scroll{overflow:visible!important;max-height:none!important}.prep table{width:100%;border-collapse:collapse;font-size:10.5px}
+.prep th,.prep td{border:1px solid #000!important;padding:3px 5px;background:none!important;color:#000!important}.prep tr{page-break-inside:avoid}
+.prep .pill{background:none!important;color:#000!important;padding:0;border:0}.prep .prf{margin-top:12px;font-size:9px;text-align:right}
 .moresep{display:flex;align-items:center;gap:10px;margin:26px 4px 10px;color:var(--m);font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .moresep:before,.moresep:after{content:"";flex:1;border-top:1px dashed #cbd5e1}
 .moregrp{padding:4px 14px}.tgrow{border-bottom:1px solid var(--l)}.tgrow:last-child{border-bottom:0}
@@ -404,6 +409,7 @@ async function audit(type,detail,extra={}){
 }
 const distRem=l=>{const m=l.remarks||{};const a=Object.entries(m).filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`);
   if((l.notTicked||[]).length)a.push("not ticked: "+l.notTicked.map(trName).join(", ")+(l.reason?" – "+l.reason:""));return a.join("; ")};
+const staffOf=tr=>String(S.staffNames||"").split("\n").map(l=>l.split("|")).filter(p=>p.length>1&&p[0].trim().toUpperCase()===String(tr).toUpperCase()).map(p=>p.slice(1).join("|").trim()).filter(Boolean);
 const KIND={ojt:"OJT",holiday:"On Holiday",other:"Remark"};
 const autoLbl=e=>e.kind==="other"?e.remarks:KIND[e.kind];
 const whoTxt=e=>e?(e.auto?`auto – ${KIND[e.kind]} period set by ${e.byEmail||e.by||"?"}`:`${e.byEmail||e.by||"?"}${e.edits?` ✎ ${e.editedByEmail||"?"} (${e.edits}×)`:""}`):"";
@@ -748,7 +754,7 @@ async function vDist(){
   <div class="card"><h2>Distribute</h2>
     <label>Your trade</label><select id="dTrade">${rotTrades.map(t=>`<option value="${esc(t.id)}" ${t.id===selTrade?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
     <label>Batch</label><select id="dBatch"></select>
-    <label>Your name</label><input id="dName" value="${esc(last.name||"")}">
+    <label>Your name</label><input id="dName" list="dNameList" autocomplete="off" value="${esc(last.name||"")}" placeholder="Tap to choose your name"><datalist id="dNameList"></datalist>
     ${item?`<label>Item given today</label><select id="dItemSel">${[...new Set([item,...S.rot.order])].map(i=>`<option ${i===item?"selected":""}>${esc(i)}</option>`).join("")}</select>`:""}
     <div id="dItemNote"></div>
     <div id="dInfo"></div><div id="dList"></div><div id="dMsg"></div>
@@ -761,6 +767,8 @@ async function vDist(){
   const batchesOf=tr=>ROT.filter(r=>r.trade===tr).map(r=>r.code).sort((a,b)=>Q.order.indexOf(a)-Q.order.indexOf(b));
   function fillBatches(){
     const tr=$("#dTrade").value; ls.set("nut_dtrade",tr);
+    const nm=staffOf(tr); $("#dNameList").innerHTML=nm.map(n=>`<option value="${esc(n)}">`).join("");
+    if(nm.length&&!nm.includes($("#dName").value.trim())&&!$("#dName").dataset.typed)$("#dName").value="";
     const bs=batchesOf(tr), def=(d0&&d0.trade===tr)?d0.code:bs[0];
     $("#dBatch").innerHTML=bs.map(c=>`<option value="${esc(c)}" ${c===def?"selected":""}>${esc(c)}${d0&&c===d0.code?"  ★ duty today":""}</option>`).join("");
     drawList();
@@ -830,6 +838,7 @@ async function vDist(){
       if(again){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(again.by)} on another phone.</div>`;return}
       $("#dMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`;$("#dDone")&&($("#dDone").disabled=false)}
   }
+  $("#dName").oninput=()=>{$("#dName").dataset.typed="1"};
   $("#dTrade").onchange=fillBatches; $("#dBatch").onchange=drawList; $("#dItemSel")&&($("#dItemSel").onchange=()=>{$("#dMsg").innerHTML="";drawList()});
   if(admin)$("#aSave").onclick=async()=>{
     const c=$("#aBatch").value,i=Q.order.indexOf(c);
@@ -851,7 +860,8 @@ async function vStatus(){
 async function vDash(){
   let date=today();
   view().innerHTML=`<div class="card noprint"><div class="row"><div><label>Date</label><input type="date" id="dDate" value="${date}"></div>
-    <div id="dItemW"><label>Item today</label><select id="dItem"></select></div></div></div><div id="dHol"></div><div id="dChk"></div><div id="dBody"></div>`;
+    <div id="dItemW"><label>Item today</label><select id="dItem"></select></div></div>
+    <p style="margin:10px 0 0"><button class="sec" data-pof="1">🖨 Print office sheet – Shift 1</button> <button class="sec" data-pof="2">🖨 Print office sheet – Shift 2</button></p></div><div id="dHol"></div><div id="dChk"></div><div id="dBody"></div>`;
   const drawChk=async()=>{
     try{
       const lo=new Date(today()+"T00:00:00");lo.setDate(lo.getDate()-30);
@@ -887,7 +897,6 @@ async function vDash(){
       return `<div class="card" id="shcard${sh}"><h2>Shift ${sh} – ${sm[sh].subs} of ${TRADES.length} trades submitted</h2>
         <div class="kpi"><div>Trainees<b>${sm[sh].n}</b></div><div>Milk (L)<b>${fmt(sm[sh].milk)}</b></div>${sm.item?`<div>Item<b>${esc(sm.item)}</b></div>`:""}</div>
         ${(()=>{const pend=TRADES.filter(t=>!ents.some(x=>x.trade===t.id&&x.shift===sh));return pend.length?`<div class="msg err noprint"><b>Not entered yet (${pend.length}):</b> ${pend.map(t=>esc(t.name)).join(", ")}</div>`:`<div class="msg ok noprint">✔ All trades have entered shift ${sh}.</div>`})()}
-        <p class="noprint"><button class="sec" data-pof="${sh}">🖨 Print office sheet – Shift ${sh}</button></p>
         ${tbl("dash"+sh,["Trade","Trainees","Milk (L)","Remarks"],rows,{num:[1,2]})}</div>`};
     const send=sh=>{
       const st=slipShiftText(date,sm,sh), pend=TRADES.length-sm[sh].subs, none=sm[sh].n===0;
@@ -919,7 +928,8 @@ async function vReports(){
     <div id="wDate"><label>Date</label><input type="date" id="rDate" value="${ls.get("nut_rd",today())}"></div>
     <div id="wMonth"><label>Month</label><input type="month" id="rMonth" value="${ls.get("nut_rm",today().slice(0,7))}"></div>
     <div id="wFrom"><label>From</label><input type="date" id="rFrom" value="${from}"></div><div id="wTo"><label>To</label><input type="date" id="rTo" value="${to}"></div></div>
-    <p id="wPre" style="margin:8px 0 0"><button class="sec sm" data-pre="today">Today</button> <button class="sec sm" data-pre="week">Last 7 days</button> <button class="sec sm" data-pre="month">This month</button> <button class="sec sm" data-pre="last">Last month</button></p></div><div id="rBody"></div>`;
+    <p id="wPre" style="margin:8px 0 0"><button class="sec sm" data-pre="today">Today</button> <button class="sec sm" data-pre="week">Last 7 days</button> <button class="sec sm" data-pre="month">This month</button> <button class="sec sm" data-pre="last">Last month</button></p>
+    <p style="margin:10px 0 0"><button class="sec" id="rPrint">🖨 Print report</button></p></div><div id="rBody"></div>`;
   const dstr=d=>ymd(d);
   function preset(p){
     const t=new Date(today()+"T00:00:00"); let f,e=today();
@@ -985,7 +995,14 @@ async function vReports(){
     }
   }
   $("#rType").onchange=run; ["rDate","rMonth","rFrom","rTo"].forEach(i=>$("#"+i).onchange=run);
-  document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>preset(b.dataset.pre)); run();
+  document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>preset(b.dataset.pre));
+  $("#rPrint").onclick=()=>{
+    const c=$("#rBody").cloneNode(true); c.querySelectorAll("button,.noprint,input,select").forEach(x=>x.remove());
+    if(!c.textContent.trim())return;
+    printArea(`<div class="prep"><div class="prh">${esc(S.inst)} – Nutrition Programme<br><span>${esc($("#rType").selectedOptions[0].textContent)}</span></div>${c.innerHTML}
+      <div class="prf">Printed ${new Date().toLocaleString("en-IN")}${user?.email?" by "+esc(user.email):""}</div></div>`);
+  };
+  run();
 }
 
 /* ---- User guide (Malayalam). Instructors see only their guide; office / approved staff see the admin guide ---- */
@@ -1063,6 +1080,8 @@ async function vSettings(){
    <label>Supplier WhatsApp number (with country code, digits only)</label><input id="sPh" value="${esc(S.supplierPhone)}">
    <label>Trades / batches – one per line as  CODE|Full name  (add batches like EL-A, EL-B if you feed them separately)</label>
    <textarea id="sTr" rows="14">${esc(S.trades)}</textarea>
+   <label>Staff names for name suggestions – one per line as  TRADE CODE|Name  (used in the Distribution tab)</label>
+   <textarea id="sNames" rows="10" placeholder="COPA|Dinoj M Khan">${esc(S.staffNames||"")}</textarea>
    <p><button id="sSave">Save settings</button></p><div id="sMsg"></div></div>
    <div class="card"><h2>🗓 Holiday calendar</h2>
      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="hSat" style="width:20px;height:20px" ${S.weekendOff.sat!==false?"checked":""}> All Saturdays are holidays</label>
@@ -1147,7 +1166,7 @@ async function vSettings(){
   $("#sSave").onclick=async()=>{
     const order=rOrder.map(x=>x.trim()).filter(Boolean);
     const n={...stored(S),inst:$("#sInst").value,milkPerHead:+$("#sMilk").value,cutoff1:$("#sC1").value,cutoff2:$("#sC2").value,
-      rot:{on:$("#rOn").checked,order,start:$("#rStart").value},supplierPhone:$("#sPh").value.replace(/\D/g,""),trades:$("#sTr").value};
+      rot:{on:$("#rOn").checked,order,start:$("#rStart").value},supplierPhone:$("#sPh").value.replace(/\D/g,""),trades:$("#sTr").value,staffNames:$("#sNames").value};
     const bad=[];
     if(!(n.milkPerHead>0&&n.milkPerHead<=2))bad.push("Milk per trainee must be between 0 and 2 litres");
     if(n.rot.on&&!order.length)bad.push("Item rotation: add at least one item");
