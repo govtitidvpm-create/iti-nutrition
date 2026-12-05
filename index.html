@@ -175,7 +175,7 @@ const DEFAULT_TRADES = [
 ].join("\n");
 const DEFAULT_SETTINGS = {
   inst:"GOVT. ITI DHANUVACHAPURAM", milkPerHead:0.15,
-  cutoff1:"10:30", cutoff2:"14:30",
+  cutoff1:"09:30", cutoff2:"11:00",
   supplierPhone:"919995028659", trades:DEFAULT_TRADES
 };
 
@@ -494,7 +494,7 @@ async function vEntry(){
     <div id="eStBox" class="tgbody" style="display:none"><div id="eSt"></div></div></div>
     <div class="tgrow"><h3 class="tgh" id="eUpT"><span class="tgt">🚚 Upcoming distribution</span><span class="tgp" id="eUpP">+</span></h3>
     <div id="eUpBox" class="tgbody" style="display:none">${upHtml()}</div></div>
-    <div class="tgrow"><h3 class="tgh" id="ePushT"><span class="tgt">🔔 Phone notification reminder</span><span class="tgp" id="ePushP">+</span></h3>
+    <div class="tgrow"><h3 class="tgh" id="ePushT"><span class="tgt">🔔 Reminder</span><span class="tgp" id="ePushP">+</span></h3>
     <div id="ePushBox" class="tgbody" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
     <div id="ePush"></div></div></div>
   </div>`;
@@ -1030,7 +1030,7 @@ const GUIDE_USER=[
    <li>വിതരണം കഴിഞ്ഞാൽ <b>✔ Completed distribution</b> → <b>Yes, complete</b>.</li>
    <li>ഏതെങ്കിലും trade-ന് entry ചെയ്തതിൽ നിന്ന് വ്യത്യാസമുണ്ടെങ്കിൽ മാത്രം (ഉദാ: കുറച്ചു പേർ ഇല്ലായിരുന്നു) താഴെ <b>📝 Remarks +</b> തുറന്ന് ആ trade-ന് നേരെ remark എഴുതുക. എല്ലാവർക്കും ബാധകമായ കാര്യം (ഉദാ: പാൽ വൈകി എത്തി) <b>Common remark</b>-ൽ എഴുതുക.</li></ol>`],
  ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, Today's Entry-യിലെ <b>More options → Shift status</b>-ലും കാണാം.</p>`],
- ["🔔 Phone notification reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Phone notification reminder +</b> അമർത്തുക.</li>
+ ["🔔 Reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Reminder +</b> അമർത്തുക.</li>
    <li>Reminder വേണ്ട സമയം (07:30 മുതൽ cut-off-ന് മുമ്പ്) നൽകി <b>Turn on reminders</b> → ഫോൺ ചോദിക്കുമ്പോൾ <b>Allow</b>.</li>
    <li>പ്രവൃത്തി ദിവസങ്ങളിൽ, നിങ്ങളുടെ trade entry ചെയ്തിട്ടില്ലെങ്കിൽ മാത്രം notification വരും. App അടച്ചിരുന്നാലും വരും.</li>
    <li>iPhone-ൽ ആദ്യം app <b>Add to Home Screen</b> ചെയ്ത് അവിടെ നിന്ന് തുറക്കണം. നിർത്താൻ <b>Turn off</b>.</li></ol>`]
@@ -1051,7 +1051,7 @@ const GUIDE_ADMIN=[
  ["⚙ Settings",`<ul><li>Milk per trainee, Shift 1 / Shift 2 <b>cut-off</b> സമയം, supplier WhatsApp number, trade list – മാറ്റിയ ശേഷം <b>Save settings</b>.</li>
    <li><b>Item rotation</b>: On/Off, item-കളുടെ ക്രമം (↑ ↓), തുടങ്ങുന്ന തീയതി. Off ആണെങ്കിൽ item എവിടെയും കാണിക്കില്ല.</li>
    <li><b>Holiday calendar</b>: ശനി/ഞായർ default അവധി. പല തീയതികൾ ഒന്നിച്ച് tap ചെയ്ത് <b>Mark as holiday</b>. ശനിയാഴ്ച പ്രവൃത്തി ദിവസമാക്കാൻ ആ തീയതി തിരഞ്ഞെടുത്ത് <b>Make working day</b>.</li>
-   <li><b>Phones with notification reminders</b> – reminder ഓൺ ചെയ്ത ഫോണുകളുടെ list.</li>
+   <li><b>Phones with reminders</b> – reminder ഓൺ ചെയ്ത ഫോണുകളുടെ list.</li>
    <li><b>💾 Backup</b> – എല്ലാ മാസവും Attendance, Periods, Distribution, Audit file-കൾ download ചെയ്ത് സൂക്ഷിക്കുക.</li></ul>`],
  ["✏ Instructor-ന്റെ ജോലികളും",`<p>Office-ന് Today's Entry വഴി ഏത് ദിവസത്തേക്കും entry ചെയ്യാം (cut-off ബാധകമല്ല). Instructor-മാർക്കുള്ള guide താഴെ.</p>`]
 ];
@@ -1092,7 +1092,7 @@ async function vSettings(){
      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="hSun" style="width:20px;height:20px" ${S.weekendOff.sun!==false?"checked":""}> All Sundays are holidays</label>
      <p class="muted">Select dates to mark them as holidays – or select a Saturday/Sunday to make it a working day. On a holiday no entry is needed, reminders and distribution alerts are not shown, and the day is skipped in the Missing report.</p>
      <div id="hCal"></div><div id="hEdit"></div><div id="hList"></div></div>
-   ${DEMO?"":`<div class="card"><h2>🔔 Phones with notification reminders</h2><div id="pList" class="muted">Loading…</div></div>`}
+   ${DEMO?"":`<div class="card"><h2>🔔 Phones with reminders</h2><div id="pList" class="muted">Loading…</div></div>`}
    <div class="card"><h2>💾 Backup – download all data</h2>
      <p class="muted">Keep an office copy outside Firebase. Each button saves one Excel/CSV file for the dates chosen. Suggested: download every month.</p>
      <div class="row"><div><label>From</label><input type="date" id="bkF" value="${today().slice(0,7)}-01"></div><div><label>To</label><input type="date" id="bkT" value="${today()}"></div></div>
