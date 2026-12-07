@@ -647,7 +647,10 @@ async function vEntry(){
     finally{$("#eRSave").disabled=false}
   };
   $("#eSave").onclick=async()=>{
-    const c=$("#eCount").value.trim(); if(c===""||!/^\d+$/.test(c)){$("#eMsg").innerHTML=`<div class="msg err">Enter the count as a whole number (0 or more).</div>`;return}
+    let c=$("#eCount").value.trim();
+    {const d0=cur(), t0=$("#eTrade").value, ex=(await DB.getEntries(d0,d0)).find(e=>e.id===eid(d0,shift,t0)&&!e.auto);
+     if(c===""&&ex){c="0"; $("#eCount").value="0"}}   // update: a blank count is saved as 0 (fresh entries still need a number)
+    if(c===""||!/^\d+$/.test(c)){$("#eMsg").innerHTML=`<div class="msg err">Enter the count as a whole number (0 or more).</div>`;return}
     if(+c>200){$("#eMsg").innerHTML=`<div class="msg err">${+c} trainees looks too high – please check the number.</div>`;return}
     const d=cur(), trade=$("#eTrade").value, name=$("#eName").value.trim();
     if(!name){$("#eMsg").innerHTML=`<div class="msg err">Enter your name.</div>`;return}
@@ -1320,7 +1323,7 @@ async function start(){
   $("#who").textContent=(user?.email||"")+(DEMO?"":` · ${isAdminUser?"Office":isStaffUser?"Approved staff":"Instructor"}`);
   officeView=DEMO?ls.get("nut_office",false):isStaffUser;
   try{localStorage.removeItem("nut_cal");localStorage.removeItem("nut_calseq")}catch(e){}   // old calendar-reminder data
-  setRoleBtn(); tab=(DEMO?officeView:isAdminUser)?"dash":"entry"; await go(); checkReminder();
+  setRoleBtn(); tab="entry"; await go(); checkReminder();
   setTimeout(()=>dutyPrompt(false),400);        // duty batch: Malayalam popup when the app is opened
 }
 /* ---- install on phone (PWA) ---- */
