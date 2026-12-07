@@ -444,6 +444,16 @@ function showDutyPrompt(d){
     <button id="mOk" style="width:100%;font-size:18px;padding:12px">OK</button></div>`;
   document.body.appendChild(m); m.querySelector("#mOk").onclick=()=>m.remove();
 }
+/* ---- simple popup (waits until any other popup is closed) ---- */
+function popMsg(icon,title,body){
+  const show=()=>{const m=document.createElement("div"); m.className="modalbg";
+    m.innerHTML=`<div class="modalbox ml"><div style="font-size:42px">${icon}</div>
+      <h3 style="font-size:21px;line-height:1.5;margin:6px 0 10px">${title}</h3>
+      <div style="font-size:16px;line-height:1.6;margin:0 0 14px">${body}</div>
+      <button id="mOk" style="width:100%;font-size:18px;padding:12px">OK</button></div>`;
+    document.body.appendChild(m); m.querySelector("#mOk").onclick=()=>m.remove();};
+  let n=0; const w=()=>{if(!document.querySelector(".modalbg"))show(); else if(n++<120)setTimeout(w,500)}; w();
+}
 /* force = trade just selected. Otherwise (app opened / brought back to the screen) show at most once every 30 minutes. */
 function dutyPrompt(force){
   const d=duty(), tr=$("#eTrade")?.value||ls.get("nut_last",{}).trade;
@@ -543,6 +553,9 @@ async function vEntry(){
     $("#eNote").innerHTML=holBanner(d)+(auto&&!mine?`<div class="msg info">📅 This batch is on <b>${esc(auto.remarks)}</b> until <b>${dmy(auto.periodTo)}</b> – no daily entry needed. Enter a count below only if the batch is back earlier.</div>`:"")+(locked()&&HOL(d)===undefined?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
       :`<div class="msg info">Entry for shift ${shift} closes at ${cutoff(S,shift)}.${mine?` Already submitted: <b>${mine.count}</b> by <b>${esc(mine.editedByEmail||mine.byEmail||mine.by||"?")}</b> at ${new Date(mine.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Submitting again will <b>replace</b> it.`:""}</div>`);
     $("#eSave").disabled=locked();
+    if(!admin&&locked()&&HOL(d)===undefined&&!mine&&!auto&&d===today()){const k=`late|${d}|${shift}|${tr0}`;
+      if(!promptedKeys.has(k)){promptedKeys.add(k);
+        popMsg("⏰","എൻട്രി സമയം കഴിഞ്ഞു",`<b>${esc(trName(tr0))}</b><br>${SHML[shift]} – ${cutoff(S,shift)}-ന് എൻട്രി അവസാനിച്ചു.<br>എണ്ണം ചേർക്കാൻ <b>ഓഫീസുമായി ബന്ധപ്പെടുക</b>.`)}}
     {const hol=HOL(d)!==undefined&&!mine, ok=!!mine||!!auto||hol, cls=ok?"green":"red", who=mine?(mine.editedByEmail||mine.byEmail||mine.by||""):"";
      document.body.classList.remove("st-red","st-green"); document.body.classList.add("st-"+cls);
      $("#eCard").className="card ent "+cls;
@@ -657,6 +670,7 @@ async function vEntry(){
       remember();
       ensureDayItem(d);
       $("#eMsg").innerHTML=`<div class="msg ok">✔ Saved: ${esc(trade)} – shift ${shift} – ${+c} trainees (by ${esc(me)})</div>`;
+      if(afterCut)popMsg("⚠️","Late entry saved",`<b>${esc(trName(trade))}</b> – shift ${shift} – <b>${+c}</b> trainees (${dmy(d)})<br>Cut-off ${cutoff(S,shift,d)} കഴിഞ്ഞ് ചേർത്തതിനാൽ <b>late</b> ആയി രേഖപ്പെടുത്തി.${d===today()?`<br>സപ്ലൈയർക്ക് മെസ്സേജ് അയച്ചിട്ടുണ്ടെങ്കിൽ <b>Dashboard</b>-ൽ നിന്ന് പുതിയ total വീണ്ടും അയക്കുക.`:""}`);
     }catch(err){$("#eMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`}
     $("#eSave").disabled=false; refresh();
   };
@@ -740,6 +754,7 @@ async function vBulk(msgHtml=""){
         for(let k=0;k<jobs.length;k+=8)await Promise.all(jobs.slice(k,k+8).map(f=>f()));
         ls.set("nut_last",{...ls.get("nut_last",{}),name}); await ensureDayItem(date);
         await vBulk(`<div class="msg ok">✔ Saved ${plan.length} count(s) for ${dmy(date)} – shift ${shift} (by ${esc(me)}).${afterCut?" Marked as late (after the cut-off).":""}</div>`);
+        if(afterCut)popMsg("⚠️","Late entry saved",`<b>${plan.length}</b> count(s) – ${dmy(date)} – shift ${shift}<br>Cut-off കഴിഞ്ഞ് ചേർത്തതിനാൽ <b>late</b> ആയി രേഖപ്പെടുത്തി.${date===today()?`<br>സപ്ലൈയർക്ക് മെസ്സേജ് അയച്ചിട്ടുണ്ടെങ്കിൽ <b>Dashboard</b>-ൽ നിന്ന് പുതിയ total വീണ്ടും അയക്കുക.`:""}`);
       }catch(err){$("#bMsg").innerHTML=`<div class="msg err">Could not save: ${esc(err.message)}</div>`;$("#bOk")&&($("#bOk").disabled=false)}
     };
   };
