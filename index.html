@@ -586,7 +586,7 @@ async function vEntry(){
     <div id="ePushBox" class="tgbody" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
     <div id="ePush"></div></div></div>
   </div>`;
-  let shift=defShift(), kind="";   // before 09:50 → 1st shift, after → 2nd shift (can be changed)
+  let shift=(()=>{const l=ls.get("nut_last",{}).shift;return ["1","2"].includes(l)?l:defShift()})(), kind="";   // Today's Entry opens on the shift this phone last used (first time only: before 09:50 → 1st, after → 2nd)
   const setOpen=o=>{$("#eRemBox").style.display=o?"":"none";$("#eRemP").textContent=o?"−":"+";if(!o&&kind)setKind("")};
   $("#eRemT").onclick=()=>{const o=$("#eRemBox").style.display==="none";setOpen(o);if(!o)refresh()};
   const setKind=k=>{kind=k;if(k)$("#eRemBox").style.display="",$("#eRemP").textContent="−";document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
