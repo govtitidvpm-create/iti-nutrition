@@ -566,7 +566,7 @@ async function vEntry(){
     <input id="eCount" class="big" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></div>
     <div id="eDuty"></div>
     <div id="eNote"></div>
-    <p><button id="eSave" style="width:100%;font-size:18px;padding:14px">Submit</button></p>
+    <p id="eSaveW"><button id="eSave" style="width:100%;font-size:18px;padding:14px">Submit</button></p>
     <div id="eMsg"></div>
   </div>
   <div class="moresep"><span>More options</span></div>
@@ -602,6 +602,9 @@ async function vEntry(){
     editHint=`<div class="msg info">Correcting <b>${esc(trName(pe.trade))}</b> for <b>${dmy(pe.date)}</b>${es.length>1?" – choose the shift":""}. Change the count and tap <b>Update</b>.</div>`;}
   const setShift=()=>{document.querySelectorAll("#eShift button").forEach(b=>b.classList.toggle("on",b.dataset.s===shift))};
   const cur=()=>admin?$("#eDate").value:today();
+  let lockInfo=null;
+  const showLockPop=()=>{ if(!lockInfo)return; const {tr0,mine}=lockInfo;
+    popMsg("⏰","എൻട്രി സമയം കഴിഞ്ഞു",`<b>${esc(trName(tr0))}</b><br>${SHML[shift]} – ${cutoff(S,shift)}-ന് എൻട്രി അവസാനിച്ചു.<br>${mine?`രേഖപ്പെടുത്തിയ എണ്ണം: <b>${mine.count}</b>.<br>മാറ്റം വരുത്താൻ`:"എണ്ണം ചേർക്കാൻ"} <b>ഓഫീസുമായി ബന്ധപ്പെടുക</b>.`)};
   const locked=()=>{ if(admin)return false; return HOL(cur())!==undefined||nowHM()>cutoff(S,shift) };
   async function refresh(){
     setShift();
@@ -619,10 +622,10 @@ async function vEntry(){
     }catch(e){$("#ePList").innerHTML="";$("#eRemBadge").textContent=mine?.remarks?"remark saved":""}
     $("#eNote").innerHTML=holBanner(d)+(auto&&!mine?`<div class="msg info">📅 This batch is on <b>${esc(auto.remarks)}</b> until <b>${dmy(auto.periodTo)}</b> – no daily entry needed. Enter a count below only if the batch is back earlier.</div>`:"")+(locked()&&HOL(d)===undefined?`<div class="msg err">Entry for shift ${shift} closed at ${cutoff(S,shift)}. Please contact the office.</div>`
       :`<div class="msg info">Entry for shift ${shift} closes at ${cutoff(S,shift)}.${mine?` Already submitted: <b>${mine.count}</b> by <b>${esc(mine.editedByEmail||mine.byEmail||mine.by||"?")}</b> at ${new Date(mine.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Submitting again will <b>replace</b> it.`:""}</div>`);
-    $("#eSave").disabled=locked();
-    if(!admin&&locked()&&HOL(d)===undefined&&!mine&&!auto&&d===today()){const k=`late|${d}|${shift}|${tr0}`;
-      if(!promptedKeys.has(k)){promptedKeys.add(k);
-        popMsg("⏰","എൻട്രി സമയം കഴിഞ്ഞു",`<b>${esc(trName(tr0))}</b><br>${SHML[shift]} – ${cutoff(S,shift)}-ന് എൻട്രി അവസാനിച്ചു.<br>എണ്ണം ചേർക്കാൻ <b>ഓഫീസുമായി ബന്ധപ്പെടുക</b>.`)}}
+    $("#eSave").disabled=locked(); $("#eSave").style.pointerEvents=locked()?"none":"";   // a tap on a locked Submit lands on its wrapper (shows the popup)
+    lockInfo=(!admin&&locked()&&HOL(d)===undefined&&d===today())?{tr0,mine}:null;
+    if(lockInfo&&!auto){const k=`late|${d}|${shift}|${tr0}`;
+      if(!promptedKeys.has(k)){promptedKeys.add(k);showLockPop()}}
     {const hol=HOL(d)!==undefined&&!mine, ok=!!mine||!!auto||hol, cls=ok?"green":"red", who=mine?(mine.editedByEmail||mine.byEmail||mine.by||""):"";
      document.body.classList.remove("st-red","st-green"); document.body.classList.add("st-"+cls);
      $("#eCard").className="card ent "+cls;
@@ -668,6 +671,7 @@ async function vEntry(){
     }
   };
   $("#ePushT").onclick=()=>{const o=$("#ePushBox").style.display==="none";$("#ePushBox").style.display=o?"":"none";$("#ePushP").textContent=o?"−":"+";if(o)drawPush()};
+  $("#eSaveW").onclick=()=>{if(lockInfo)showLockPop()};
   document.querySelectorAll("#eShift button").forEach(b=>b.onclick=()=>{shift=b.dataset.s;setKind("");remember();refresh()});
   document.querySelectorAll("#eKind button").forEach(b=>b.onclick=()=>{setKind(kind===b.dataset.k?"":b.dataset.k);refresh()});
   $("#eTrade").onchange=()=>{setKind("");remember();refresh();dutyPrompt(true)}; $("#eName").oninput=remember; if(admin)$("#eDate").onchange=()=>{setKind("");refresh()};
