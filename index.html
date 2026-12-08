@@ -582,10 +582,6 @@ async function vEntry(){
       <p><button id="eRSave" class="sec" style="width:100%">Save remark</button></p><div id="eRMsg"></div>
       <div id="ePList"></div>
     </div></div>
-    <div class="tgrow"><h3 class="tgh" id="eStT"><span class="tgt"><span id="eStTitle">👁 Shift status</span></span><span class="tgp" id="eStP">+</span></h3>
-    <div id="eStBox" class="tgbody" style="display:none"><div id="eSt"></div></div></div>
-    <div class="tgrow"><h3 class="tgh" id="eUpT"><span class="tgt">🚚 Upcoming distribution</span><span class="tgp" id="eUpP">+</span></h3>
-    <div id="eUpBox" class="tgbody" style="display:none">${upHtml()}</div></div>
     <div class="tgrow"><h3 class="tgh" id="ePushT"><span class="tgt">🔔 Reminder</span><span class="tgp" id="ePushP">+</span></h3>
     <div id="ePushBox" class="tgbody" style="display:none"><p class="muted">Optional. Sends a notification to this phone at your chosen time – <b>only on working days and only if your trade has not entered yet</b>. Holidays, OJT/holiday periods and entries already made are checked automatically. Works even when the app is closed.</p>
     <div id="ePush"></div></div></div>
@@ -593,7 +589,6 @@ async function vEntry(){
   let shift=defShift(), kind="";   // before 09:50 → 1st shift, after → 2nd shift (can be changed)
   const setOpen=o=>{$("#eRemBox").style.display=o?"":"none";$("#eRemP").textContent=o?"−":"+";if(!o&&kind)setKind("")};
   $("#eRemT").onclick=()=>{const o=$("#eRemBox").style.display==="none";setOpen(o);if(!o)refresh()};
-  for(const k of ["eSt","eUp"])$("#"+k+"T").onclick=()=>{const bx=$("#"+k+"Box"),o=bx.style.display==="none";bx.style.display=o?"":"none";$("#"+k+"P").textContent=o?"−":"+"};
   const setKind=k=>{kind=k;if(k)$("#eRemBox").style.display="",$("#eRemP").textContent="−";document.querySelectorAll("#eKind button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
     $("#ePer").style.display=k?"":"none"; $("#eRSave").textContent=k==="other"?"Save remark for these dates":k?"Save "+KIND[k]+" period":"Save remark"; $("#eRMsg").innerHTML="";
     $("#eRem").placeholder=k==="other"?"Describe it – required (e.g. Exam duty, Study tour)":k?"Extra remark (optional)":"Type a remark (optional)";
@@ -637,9 +632,6 @@ async function vEntry(){
      $("#eSave").className=ok?"btngreen":"btnred"; $("#eSave").textContent=(mine?"Update":"Submit");}
     const du=duty();
     $("#eDuty").innerHTML=qWarn();   // the duty message is shown once, in the top bar
-    const sub=ents.filter(e=>e.shift===shift);
-    $("#eStTitle").textContent=`👁 Shift ${shift} status – ${sub.length} of ${TRADES.length} entered`;
-    $("#eSt").innerHTML=TRADES.map(t=>{const e=sub.find(x=>x.trade===t.id);return `<span class="pill ${e?(e.auto?"late":"ok"):"pend"}" style="margin:2px">${esc(t.id)}${e?" · "+(e.auto?esc(autoLbl(e)):e.count):""}</span>`}).join(" ");
   }
   const remember=()=>{ls.set("nut_last",{shift,trade:$("#eTrade").value,name:$("#eName").value.trim()});if($("#ePushBox")?.style.display==="")drawPush()};
   const drawPush=async()=>{const el=$("#ePush");if(!el)return;const tr=$("#eTrade").value;
@@ -1181,7 +1173,7 @@ const GUIDE_USER=[
    <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
    <li>വിതരണം കഴിഞ്ഞാൽ <b>✔ Completed distribution</b> → <b>Yes, complete</b> (നിർബന്ധമില്ല – അമർത്തിയില്ലെങ്കിലും ആ ദിവസം തനിയെ distributed ആയി കണക്കാക്കും; പേര്, item, remarks രേഖപ്പെടുത്താൻ മാത്രം).</li>
    <li>ഏതെങ്കിലും trade-ന് entry ചെയ്തതിൽ നിന്ന് വ്യത്യാസമുണ്ടെങ്കിൽ മാത്രം (ഉദാ: കുറച്ചു പേർ ഇല്ലായിരുന്നു) താഴെ <b>📝 Remarks +</b> തുറന്ന് ആ trade-ന് നേരെ remark എഴുതുക. എല്ലാവർക്കും ബാധകമായ കാര്യം (ഉദാ: പാൽ വൈകി എത്തി) <b>Common remark</b>-ൽ എഴുതുക.</li></ol>`],
- ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, Today's Entry-യിലെ <b>More options → Shift status</b>-ലും കാണാം.</p>`],
+ ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, കാണാം.</p>`],
  ["🔔 Reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Reminder +</b> അമർത്തുക.</li>
    <li>Reminder വേണ്ട സമയം (07:30 മുതൽ cut-off-ന് മുമ്പ്) നൽകി <b>Turn on reminders</b> → ഫോൺ ചോദിക്കുമ്പോൾ <b>Allow</b>.</li>
    <li>പ്രവൃത്തി ദിവസങ്ങളിൽ, നിങ്ങളുടെ trade entry ചെയ്തിട്ടില്ലെങ്കിൽ മാത്രം notification വരും. App അടച്ചിരുന്നാലും വരും.</li>
