@@ -217,10 +217,12 @@ async function initDB(){
       async setDaily(date,o){const d=get();d.daily[date]={...(d.daily[date]||{}),...o};put(d)},
       async getQueue(){return normQ(get().queue)},
       async saveQueue(q){const d=get();d.queue=q;put(d)},
-      async wipe(col,dry){const d=get(),k={entries:"entries",daily:"daily",periods:"periods",distlog:"logs"}[col],n=Object.keys(d[k]||{}).length;if(!dry){d[k]={};put(d)}return n},
+      async wipe(col,dry){const d=get(),k={entries:"entries",daily:"daily",periods:"periods",distlog:"logs",distday:"dd"}[col],n=Object.keys(d[k]||{}).length;if(!dry){d[k]={};put(d)}return n},
       async putLog(l){const d=get();d.logs=d.logs||{};if(d.logs[l.id])throw new Error("already completed");d.logs[l.id]=l;put(d)},
       async getLogs(a,b){return Object.values(get().logs||{}).filter(l=>l.date>=a&&l.date<=b)},
       async updLog(id,o){const d=get();if(d.logs&&d.logs[id]){d.logs[id]={...d.logs[id],...o};put(d)}},
+      async getDD(a,b){return Object.values(get().dd||{}).filter(x=>x.date>=a&&x.date<=b)},
+      async setDD(date,o){const d=get();d.dd=d.dd||{};if(o)d.dd[date]={date,...o};else delete d.dd[date];put(d)},
       async getPeriods(a,b){return Object.values(get().periods||{}).filter(p=>p.to>=a&&p.from<=b)},
       async putPeriod(p){const d=get();d.periods=d.periods||{};d.periods[p.id]=p;put(d)},
       async delPeriod(id){const d=get();if(d.periods)delete d.periods[id];put(d)},
@@ -254,6 +256,8 @@ async function initDB(){
     async putLog(l){await F.setDoc(F.doc(fs,"distlog",l.id),l)},
     async updLog(id,o){await F.setDoc(F.doc(fs,"distlog",id),o,{merge:true})},
     async getLogs(a,b){const q=F.query(F.collection(fs,"distlog"),F.where("date",">=",a),F.where("date","<=",b));return (await F.getDocs(q)).docs.map(d=>d.data())},
+    async getDD(a,b){const q=F.query(F.collection(fs,"distday"),F.where("date",">=",a),F.where("date","<=",b));return (await F.getDocs(q)).docs.map(d=>d.data())},
+    async setDD(date,o){if(o)await F.setDoc(F.doc(fs,"distday",date),{date,...o});else await F.deleteDoc(F.doc(fs,"distday",date))},
     async getPeriods(a,b){const q=F.query(F.collection(fs,"periods"),F.where("to",">=",a));return (await F.getDocs(q)).docs.map(d=>d.data()).filter(p=>p.from<=b)},
     async putPeriod(p){await F.setDoc(F.doc(fs,"periods",p.id),p)},
     async delPeriod(id){await F.deleteDoc(F.doc(fs,"periods",id))},
@@ -316,7 +320,9 @@ async function dayItem(date){
 }
 /* fix the item for a day once attendance is entered, so the rotation moves on only on working days */
 async function ensureDayItem(date){
-  try{ if(!ITEMON())return; const dl=await DB.getDaily(date,date); if(dl[0]?.item)return;
+  try{ const dl=await DB.getDaily(date,date);
+    if(!ITEMON()){ if(!dl.length)await DB.setDaily(date,{item:"",itemBy:user?.email||"demo"}); return }   // marks the day as a working day for the distribution rotation
+    if(dl[0]?.item)return;
     const it=await dayItem(date); if(it)await DB.setDaily(date,{item:it,itemBy:user?.email||"demo"}) }catch(e){}
 }
 function summarize(entries,dailyMap,date,itemNow){
@@ -353,7 +359,7 @@ const slipGenBox=(date,sm)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐ�
 const slipBox=(date,sm,sh)=>`<div class="pslip ml"><div class="t1">ഗവ. ഐടിഐ ധനുവച്ചപുരം</div><div class="t2">ന്യൂട്രീഷൻ</div>
   <div class="dt">${dmy(date)}</div><div class="sh">${SHML[sh]}</div><div class="lbl">ആകെ കുട്ടികൾ</div><div class="big">${sm[sh].n}</div>
   <div class="sg">സ്വീകരിച്ചത് (ഒപ്പ്): ____________</div></div>`;
-function sheetHtml(date,sm,ents,sh){
+function sheetHtml(date,sm,ents,sh,dist){
   const rows=TRADES.map((t,i)=>{const e=ents.find(x=>x.trade===t.id&&x.shift===sh);
     return `<tr style="height:34px"><td class="c">${i+1}</td><td>${esc(t.name.toUpperCase())} (${esc(t.id)})</td><td class="c">${e?e.count:""}</td><td class="c">${e?fmt(e.count*S.milkPerHead):""}</td><td class="c">${e?e.count:""}</td><td>${e?esc(e.remarks||""):""}</td></tr>`}).join("");
   return `<div class="osheet"><table>
@@ -362,6 +368,7 @@ function sheetHtml(date,sm,ents,sh){
     <tr style="height:32px"><th>DATE</th><th>${dmy(date)}</th><th>SHIFT</th><th>${sh==="1"?"FIRST":"SECOND"}</th><th></th><th></th></tr>
     <tr style="height:46px"><th>SL NO</th><th>NAME OF TRADE WITH BATCH</th><th>No of Trainees</th><th>Quantity of Milk in litres</th><th>Qty of Bread/ Egg/Banana${sm.item?`<div style="font-weight:400;font-size:10px">(${esc(sm.item)})</div>`:""}</th><th>Remarks</th></tr>
     ${rows}<tr style="height:34px"><td colspan="2" style="text-align:right;font-weight:700">Total</td><td class="c"><b>${sm[sh].n}</b></td><td class="c"><b>${fmt(sm[sh].milk)}</b></td><td class="c"><b>${sm[sh].n}</b></td><td></td></tr></table>
+    ${dist?`<div class="sig" style="font-weight:700">DISTRIBUTION BATCH: ${esc(dist)}</div>`:""}
     <div class="sig">NAME &amp; SIG. OF THE OFFICIAL ______________________ &nbsp; Date: ____ / ____ / ______</div></div>`;
 }
 const phoneFor=()=>S.supplierPhone;   // one supplier for both shifts
@@ -383,22 +390,87 @@ function renderTabs(){
 document.addEventListener("click",e=>{const k=e.target?.dataset?.tab;if(k){tab=k;go()}});
 /* ---- distribution queue helpers ---- */
 let Q=null;
-async function loadQ(){
-  try{Q=await DB.getQueue()}
-  catch(e){console.error(e);Q=defaultQueue();Q.error=e.message||String(e)}
+/* Automatic rotation: every working day with attendance counts as distributed (Auto) and moves the rotation by one batch.
+   Completed distribution (optional) records who/what; the office confirms days or marks them Not distributed.
+   A Not distributed batch is "owed": it becomes the duty batch first from the day the office marks it (unless Skip). Past days are never rewritten. */
+const addDay=(d,n)=>{const x=new Date(d+"T00:00:00");x.setDate(x.getDate()+n);return ymd(x)};
+function rotRun(q,dailySet,logsBy,ddBy,until){
+  let order=[...q.order]; const owed=(q.owed||[]).map(o=>({...o})), days=[];
+  for(let d=q.start; d<until; d=addDay(d,1)){
+    const lg=(logsBy[d]||[]).slice().sort((a,b)=>(a.at||"").localeCompare(b.at||"")), rec=ddBy[d];
+    if(!lg.length&&(HOL(d)!==undefined||!(dailySet.has(d)||rec?.status==="confirmed")))continue;
+    const av=owed.find(o=>o.from<=d), planned=av?av.code:order[0];
+    const bs=lg.length?[...new Set(lg.map(l=>l.batch))]:[planned];
+    for(const b of bs){const i=owed.findIndex(o=>o.code===b);if(i>=0)owed.splice(i,1);order=[...order.filter(c=>c!==b),b]}
+    const st=rec?.status==="not"?"not":rec?.status==="confirmed"?"confirmed":lg.length?"marked":"auto";
+    if(st==="not"&&!rec.skip)for(const b of bs){const f=addDay(d,1);owed.push({code:b,from:(rec.markedOn||f)>f?rec.markedOn:f,missed:d})}
+    days.push({date:d,bs,planned,st,skip:!!rec?.skip,rec,logs:lg,outOfTurn:lg.length>0&&!bs.includes(planned)});
+  }
+  return {order,owed,days};
+}
+function seqOf(r,day){
+  const av=r.owed.filter(o=>o.from<=day).map(o=>o.code), fut=r.owed.filter(o=>o.from>day).map(o=>o.code);
+  const head=[...(av.length?av:[r.order[0]]),...fut];
+  return [...new Set([...head,...r.order])];
+}
+async function loadQ(force){
+  const t=today();
+  if(!force&&Q&&!Q.error&&Q._day===t&&Date.now()-Q._at<60000)return;
+  try{
+    let q=await DB.getQueue();
+    if(q.v!==2){   // first run of the automatic rotation: keep today's duty exactly as it was
+      let order=[...q.order];
+      if(q.lastDone===t){const lt=(await DB.getLogs(t,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>l.batch);if(lt.length)order=[...new Set([...lt,...order])]}
+      q={v:2,order,start:(q.start||t)>t?q.start:t,owed:[]}; try{await DB.saveQueue(q)}catch(e){}
+    }
+    const load=async(a,b)=>a>b?[[],[],[]]:Promise.all([DB.getDaily(a,b),DB.getLogs(a,b),DB.getDD(a,b).catch(()=>[])]);
+    let [dl,lg,dd]=await load(q.start,t);
+    const maps=()=>{const ds=new Set(dl.map(x=>x.date)),lb={},db={};lg.forEach(l=>(lb[l.date]=lb[l.date]||[]).push(l));dd.forEach(x=>db[x.date]=x);return [ds,lb,db]};
+    let [ds,lb,db]=maps();
+    if(q.start<addDay(t,-60)){   // keep reads small: fix the rotation for days older than 40 days
+      const cut=addDay(t,-40), r=rotRun(q,ds,lb,db,cut); q={v:2,order:r.order,owed:r.owed,start:cut}; try{await DB.saveQueue(q)}catch(e){}
+      dl=dl.filter(x=>x.date>=cut);lg=lg.filter(x=>x.date>=cut);dd=dd.filter(x=>x.date>=cut);[ds,lb,db]=maps();
+    }
+    const r0=rotRun(q,ds,lb,db,t), r1=rotRun(q,ds,lb,db,addDay(t,1));
+    Q={...q,r0,days:r1.days,ddBy:db,todayLogs:lb[t]||[],next:t<q.start?null:seqOf(r0,t)[0],up0:seqOf(r0,t),up1:seqOf(r1,addDay(t,1)),_day:t,_at:Date.now()};
+  }catch(e){console.error(e);const q=defaultQueue();Q={...q,error:e.message||String(e),next:null,up0:q.order,up1:q.order,days:[],todayLogs:[],ddBy:{},r0:{owed:[],order:q.order},_day:t,_at:Date.now()}}
+}
+const qOrder=()=>Q?.up0?.length?Q.up0:(Q?.order||[]);
+const DSL={auto:["Auto","late"],marked:["Marked by instructor","ok"],confirmed:["✔ Confirmed by office","ok"],not:["✖ Not distributed","pend"]};
+const batchLbl=bs=>bs.map(c=>`${c} (${trName(ROTMAP[c]?.trade)})`).join(", ");
+async function distFor(date){   // batch(es) for the printed office sheet
+  try{await loadQ(); const t=today();
+    if(date<t){const x=(Q.days||[]).find(y=>y.date===date); if(x)return batchLbl(x.bs); const lg=await DB.getLogs(date,date); return batchLbl([...new Set(lg.map(l=>l.batch))])}
+    if(date===t){if(Q.todayLogs.length)return batchLbl([...new Set(Q.todayLogs.map(l=>l.batch))]); return HOL(t)===undefined&&Q.next?batchLbl([Q.next]):""}
+    return "";
+  }catch(e){return ""}
+}
+async function distRows(a,z){   // Distribution history rows (report + backup)
+  await loadQ();
+  const [lgs,dds,dls]=await Promise.all([DB.getLogs(a,z),DB.getDD(a,z).catch(()=>[]),DB.getDaily(a,z)]);
+  const dm=dailyMapOf(dls), ddb={}; dds.forEach(x=>ddb[x.date]=x);
+  const out=[], one=(date,bs,st,skip,logs,ooT)=>{const l=logs[0];
+    out.push([dmy(date),bs.join(", "),bs.map(c=>trName(ROTMAP[c]?.trade)).join(", "),...(ITEMON()?[(l&&l.item)||dm[date]?.item||""]:[]),DSL[st][0]+(st==="not"?(skip?" – skipped":" – make-up"):""),
+      logs.map(x=>x.by).filter(Boolean).join(", ")||"–",l?.at?new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"",logs.map(distRem).filter(Boolean).join("; ")||"",ooT?"yes":""])};
+  const old={}; lgs.filter(l=>l.date<Q.start).forEach(l=>(old[l.date]=old[l.date]||[]).push(l));
+  Object.keys(old).sort().forEach(d=>{const r=ddb[d];one(d,[...new Set(old[d].map(l=>l.batch))],r?.status==="not"?"not":r?.status==="confirmed"?"confirmed":"marked",!!r?.skip,old[d],old[d].some(l=>l.outOfTurn))});
+  (Q.days||[]).filter(x=>x.date>=a&&x.date<=z).forEach(x=>one(x.date,x.bs,x.st,x.skip,x.logs,x.outOfTurn));
+  return {head:["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Status","Completed by","Time","Remarks","Out of turn"],rows:out};
 }
 const qWarn=()=>Q?.error?`<div class="msg err">⚠ Distribution data could not be read from Firebase (${esc(Q.error)}). Update the Firestore rules (dist and distlog collections, see the top of this file). Showing the default rotation only; completing a distribution will not be saved.</div>`:"";
-function duty(){ if(!Q||today()<Q.start||Q.lastDone===today())return null; return ROTMAP[Q.order[0]]||null }
+function duty(){ if(!Q||!Q.next||Q.todayLogs?.length)return null; return ROTMAP[Q.next]||null }
 const trName=id=>{id=LEGACY[id]||id;return TRADES.find(t=>t.id===id)?.name||id};
 const DEFNAME=Object.fromEntries(DEFAULT_TRADES.split("\n").map(x=>{const[i,...n]=x.split("|");return [i.trim(),n.join("|").trim().toLowerCase()]}));
 // does attendance trade `id` correspond to duty batch `d`? (by id, or by trade name if the trade list was edited)
 const dutyHit=(d,id)=>!!d&&!!id&&(d.trade===id||String(trName(id)).trim().toLowerCase()===DEFNAME[d.trade]);
 function upHtml(){
-  const d=duty(), rest=d?Q.order.slice(1,6):Q.order.slice(0,5);
-  const h=HOL(today());
-  if(h!==undefined&&d)return `<p>Today: <b>holiday</b>${h?" ("+esc(h)+")":""} – no distribution.</p><p>Next duty: <b>${esc(d.code)}</b> (${esc(trName(d.trade))})</p><p>Then: ${Q.order.slice(1,5).map(c=>`<span class="pill ok" style="margin:2px">${esc(c)}</span>`).join(" ")}</p>`;
-  const today_=d?`<b>${esc(d.code)}</b> (${esc(trName(d.trade))})`:(Q.lastDone===today()?"✔ completed for today":(today()<Q.start?`starts ${dmy(Q.start)}`:"—"));
-  return `<p>Today's duty: ${today_}</p><p>Next 5: ${rest.map(c=>`<span class="pill ok" style="margin:2px" title="${esc(trName(ROTMAP[c]?.trade))}">${esc(c)}</span>`).join(" ")}</p>`;
+  const d=duty(), done=Q.todayLogs?.length, rest=done?Q.up1.slice(0,5):Q.up0.slice(1,6);
+  const h=HOL(today()), ow=(Q.r0?.owed||[]);
+  const owTxt=ow.length?`<p class="muted">Make-up owed: ${ow.map(o=>`<b>${esc(o.code)}</b> (missed ${dmy(o.missed)})`).join(", ")}</p>`:"";
+  if(h!==undefined&&d)return `<p>Today: <b>holiday</b>${h?" ("+esc(h)+")":""} – no distribution.</p><p>Next duty: <b>${esc(d.code)}</b> (${esc(trName(d.trade))})</p><p>Then: ${Q.up0.slice(1,5).map(c=>`<span class="pill ok" style="margin:2px">${esc(c)}</span>`).join(" ")}</p>${owTxt}`;
+  const mk=d&&ow.find(o=>o.code===d.code&&o.from<=today());
+  const today_=d?`<b>${esc(d.code)}</b> (${esc(trName(d.trade))})${mk?` – make-up for ${dmy(mk.missed)}`:""}`:(done?`✔ completed for today (${esc([...new Set(Q.todayLogs.map(l=>l.batch))].join(", "))})`:(today()<Q.start?`starts ${dmy(Q.start)}`:"—"));
+  return `<p>Today's duty: ${today_}</p>${owTxt}<p>Next 5: ${rest.map(c=>`<span class="pill ok" style="margin:2px" title="${esc(trName(ROTMAP[c]?.trade))}">${esc(c)}</span>`).join(" ")}</p>`;
 }
 async function updateNotice(){
   await loadQ();
@@ -784,10 +856,13 @@ async function vDist(){
   </div>
   <div class="card"><h2>Distribution rotation</h2>${qWarn()}<div id="dUp">${upHtml()}</div></div>
   ${admin?`<div class="card noprint"><h2>Office: rotation control</h2>
-    <div class="row"><div><label>Make this batch the duty batch</label><select id="aBatch">${Q.order.map(c=>`<option>${esc(c)}</option>`).join("")}</select></div>
-    <div><label>Rotation starts on</label><input type="date" id="aStart" value="${esc(Q.start)}"></div></div>
-    <p><button class="sec" id="aSave">Apply</button></p><div id="aMsg"></div></div>`:""}`;
-  const batchesOf=tr=>ROT.filter(r=>r.trade===tr).map(r=>r.code).sort((a,b)=>Q.order.indexOf(a)-Q.order.indexOf(b));
+    <div class="row"><div><label>Make this batch the duty batch</label><select id="aBatch">${qOrder().map(c=>`<option>${esc(c)}</option>`).join("")}</select></div>
+    <div><label>From date</label><input type="date" id="aStart" value="${today()}"></div></div>
+    <p><button class="sec" id="aSave">Apply</button></p><div id="aMsg"></div></div>
+  <div class="card noprint"><h2>Office: distribution check</h2>
+    <p class="muted" style="margin-top:0">Every working day with attendance counts as distributed automatically (<b>Auto</b>). Check each day against the signed office sheet: <b>✔ Confirm</b>, or <b>✖ Not distributed</b> – then that batch either gets a make-up turn first, or (Skip) waits for its normal turn.</p>
+    <div id="ddTop"></div><div id="ddList"></div><div id="ddMsg"></div></div>`:""}`;
+  const batchesOf=tr=>ROT.filter(r=>r.trade===tr).map(r=>r.code).sort((a,b)=>qOrder().indexOf(a)-qOrder().indexOf(b));
   function fillBatches(){
     const tr=$("#dTrade").value; ls.set("nut_dtrade",tr);
     const nm=staffOf(tr); $("#dNameList").innerHTML=nm.map(n=>`<option value="${esc(n)}">`).join("");
@@ -809,14 +884,15 @@ async function vDist(){
     if(done)info=`<div class="msg ok">✔ ${esc(batch)} already completed today by ${esc(done.by)} at ${new Date(done.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}.${distRem(done)?`<br>Remarks: ${esc(distRem(done))}`:""}</div>`;
     else if(d0&&d0.code===batch)info=`<div class="msg ok">★ ${esc(batch)} is today's duty batch.</div>`;
     else if(d0)info=`<div class="msg info">Today's duty batch is <b>${esc(d0.code)}</b>. If you distribute as <b>${esc(batch)}</b> instead, ${esc(batch)} moves to the end of the rotation and ${esc(d0.code)} stays next in line.</div>`;
-    const blocked=!done&&Q.lastDone===date&&!admin;
-    if(!done&&Q.lastDone===date)info=`<div class="msg info">Today's distribution is already completed${logs[0]?` (${esc(logs[0].batch)})`:""}. ${admin?"Office can still record another batch if needed.":"No other batch needs to distribute today."}</div>`;
+    const blocked=!done&&logs.length>0&&!admin;
+    if(!done&&logs.length)info=`<div class="msg info">Today's distribution is already completed${logs[0]?` (${esc(logs[0].batch)})`:""}. ${admin?"Office can still record another batch if needed.":"No other batch needs to distribute today."}</div>`;
     $("#dInfo").innerHTML=info;
     const tm=rows.reduce((a,t)=>a+by[t.id],0), off=done||blocked;
     const nRem=()=>[...document.querySelectorAll("[data-rm]")].filter(x=>x.value.trim()).length;
     $("#dList").innerHTML=`<div class="kpi" style="margin-top:12px"><div>Trainees today<b>${tm}</b></div><div>Milk (L)<b>${fmt(tm*S.milkPerHead)}</b></div>${selItem?`<div>Item<b>${esc(selItem)}</b></div>`:""}</div>
       ${waiting.length?`<p class="muted">Attendance not yet entered: ${waiting.map(t=>esc(t.id)).join(", ")}</p>`:""}
       <p><button id="dDone" class="btngreen" style="width:100%;font-size:19px;padding:16px;margin-top:6px" ${off?"disabled":""}>✔ Completed distribution</button></p>
+      ${off?"":`<p class="muted" style="margin:0 0 6px;font-size:13px">Optional – today counts as distributed automatically. Press it to record your name, the item given and any remarks.</p>`}
       <div class="tgrow" style="border:1px solid var(--l);border-radius:10px;padding:0 12px;margin-top:6px"><h3 class="tgh" id="dRemT"><span class="tgt">📝 Remarks <span class="muted" style="font-weight:400;font-size:13px">– only if any trade's distribution was different</span></span><span id="dRemB" class="tgb"></span><span class="tgp" id="dRemP">+</span></h3>
       <div id="dRemBox" class="tgbody" style="display:none">
         <label style="margin-top:0">Common remark (for the whole distribution – optional)</label>
@@ -847,14 +923,14 @@ async function vDist(){
   async function finish(batch,name,rem,key,selItem,given){
     $("#dDone")&&($("#dDone").disabled=true);
     try{
-      await loadQ();
+      await loadQ(true);
       const fresh=await DB.getLogs(date,date), prior=fresh.find(l=>l.batch===batch);
       if(prior){await vDist();$("#dMsg").innerHTML=`<div class="msg info">${esc(batch)} was already completed by ${esc(prior.by)} on another phone. Nothing more to do.</div>`;return}
       const dd=duty();
       if(selItem){await DB.setDaily(date,{item:selItem,itemBy:user?.email||name});if(selItem!==item)await audit("item",`Item for ${dmy(date)} changed from ${item} to ${selItem} at distribution (${batch})`)}
       await audit("distribution",`Distribution completed: ${batch}${selItem?" – "+selItem:""}${Object.keys(rem).length?` (remarks: ${distRem({remarks:rem})})`:""}`);
       await DB.putLog({id:`${date}_${batch}`.replace(/[\/\s]/g,"-"),date,batch,trade:ROTMAP[batch].trade,item:selItem||"",by:name,at:new Date().toISOString(),trades:given,remarks:rem,outOfTurn:!!(dd&&dd.code!==batch)});
-      Q.order=[...Q.order.filter(c=>c!==batch),batch]; Q.lastDone=date; await DB.saveQueue(Q);
+      await loadQ(true);
       ls.set("nut_last",{...ls.get("nut_last",{}),name}); try{localStorage.removeItem(key)}catch{}
       await updateNotice(); renderTabs(); await vDist();
       $("#dMsg").innerHTML=`<div class="msg ok">✔ Distribution completed for ${esc(batch)}. It is now at the end of the rotation.</div>`;
@@ -866,10 +942,43 @@ async function vDist(){
   $("#dName").oninput=()=>{$("#dName").dataset.typed="1"};
   $("#dTrade").onchange=fillBatches; $("#dBatch").onchange=drawList; $("#dItemSel")&&($("#dItemSel").onchange=()=>{$("#dMsg").innerHTML="";drawList()});
   if(admin)$("#aSave").onclick=async()=>{
-    const c=$("#aBatch").value,i=Q.order.indexOf(c);
-    Q.order=[...Q.order.slice(i),...Q.order.slice(0,i)]; Q.start=$("#aStart").value||Q.start; Q.lastDone="";
-    await DB.saveQueue(Q); await audit("rotation",`Duty batch set to ${c}; rotation starts ${Q.start}`); await updateNotice(); renderTabs(); await vDist(); $("#aMsg").innerHTML=`<div class="msg ok">Saved ✔ Duty batch is now ${esc(c)}.</div>`;
+    const c=$("#aBatch").value,ord=qOrder(),i=ord.indexOf(c),st=$("#aStart").value||today();
+    await DB.saveQueue({v:2,order:[...ord.slice(i),...ord.slice(0,i)],start:st,owed:[]}); await audit("rotation",`Duty batch set to ${c} from ${dmy(st)}`);
+    await loadQ(true); await updateNotice(); renderTabs(); await vDist(); $("#aMsg").innerHTML=`<div class="msg ok">Saved ✔ Duty batch is ${esc(c)} from ${dmy(st)}.</div>`;
   };
+  if(admin)drawDays();
+  function drawDays(){
+    const t=today(), days=[...(Q.days||[])].reverse(), unc=days.filter(x=>x.date<t&&(x.st==="auto"||x.st==="marked"));
+    $("#ddTop").innerHTML=(unc.length?`<p><button class="sec" id="ddAll">✔ Confirm all ${unc.length} unchecked day${unc.length>1?"s":""} up to yesterday</button></p>`:`<p class="muted">All days up to yesterday are checked.</p>`)
+      +`<p class="muted" style="font-size:12px">Showing days from ${dmy(Q.start)} (older days are fixed in the rotation).</p>`;
+    $("#ddList").innerHTML=days.length?days.map(x=>{const [lb,cl]=DSL[x.st];
+      return `<div style="border-top:1px solid var(--l);padding:8px 0" data-ddrow="${x.date}"><b>${dmy(x.date)}</b> <span class="muted">${WDAYS[new Date(x.date+"T00:00:00").getDay()]}</span> · <b>${esc(x.bs.join(", "))}</b> <span class="muted">${esc(x.bs.map(c=>trName(ROTMAP[c]?.trade)).join(", "))}</span>
+        <div style="margin:4px 0"><span class="pill ${cl}">${lb}${x.st==="not"?(x.skip?" – skipped":" – make-up"):""}</span>${x.logs.length?` <span class="muted">by ${esc(x.logs.map(l=>l.by).join(", "))}</span>`:""}${x.outOfTurn?` <span class="muted">(out of turn)</span>`:""}</div>
+        <div>${x.st!=="confirmed"?`<button class="sm" data-ddc="${x.date}">✔ Confirm</button> `:""}${x.st!=="not"?`<button class="sec sm" data-ddn="${x.date}">✖ Not distributed</button> `:""}${x.rec?`<button class="sec sm" data-ddr="${x.date}">↺ Undo check</button>`:""}</div>
+        <div data-ddq="${x.date}"></div></div>`}).join(""):`<p class="muted">No working days yet.</p>`;
+    const save=async(date,o,txt)=>{
+      try{const x=days.find(y=>y.date===date);
+        await DB.setDD(date,o?{...o,batch:x?.bs.join(", ")||"",by:user?.email||"demo",at:new Date().toISOString(),markedOn:today()}:null);
+        await audit("distcheck",`${dmy(date)} (${x?.bs.join(", ")||""}): ${txt}`,{distDate:date});
+        await loadQ(true); await updateNotice(); renderTabs(); await vDist(); $("#ddMsg").innerHTML=`<div class="msg ok">✔ ${esc(dmy(date))}: ${esc(txt)}</div>`;
+      }catch(e){$("#ddMsg").innerHTML=`<div class="msg err">Could not save: ${esc(e.message)}</div>`}};
+    document.querySelectorAll("[data-ddc]").forEach(b=>b.onclick=()=>save(b.dataset.ddc,{status:"confirmed"},"confirmed as distributed"));
+    document.querySelectorAll("[data-ddr]").forEach(b=>b.onclick=()=>save(b.dataset.ddr,null,"check removed (back to automatic)"));
+    document.querySelectorAll("[data-ddn]").forEach(b=>b.onclick=()=>{const date=b.dataset.ddn,x=days.find(y=>y.date===date),bt=x.bs.join(", "),from=[today(),addDay(date,1)].sort()[1];
+      document.querySelector(`[data-ddq="${date}"]`).innerHTML=`<div class="msg err" style="margin-top:6px"><b>${esc(bt)}</b> did not distribute on ${dmy(date)}.
+        <p style="margin:8px 0 4px"><button class="sm" data-ddm="1">Make-up: ${esc(bt)} on duty first from ${dmy(from)}</button></p>
+        <p style="margin:4px 0"><button class="sec sm" data-ddm="0">Skip – no make-up (waits for its normal turn)</button> <button class="sec sm" data-ddm="x">Cancel</button></p></div>`;
+      document.querySelectorAll(`[data-ddq="${date}"] [data-ddm]`).forEach(m=>m.onclick=()=>{
+        if(m.dataset.ddm==="x"){document.querySelector(`[data-ddq="${date}"]`).innerHTML="";return}
+        const mk=m.dataset.ddm==="1"; save(date,{status:"not",skip:!mk},mk?`marked NOT distributed – make-up from ${dmy(from)}`:"marked NOT distributed – skipped (no make-up)")})});
+    if($("#ddAll"))$("#ddAll").onclick=async()=>{const b=$("#ddAll");
+      if(!b.dataset.sure){b.dataset.sure=1;b.textContent=`Tap again to confirm ${unc.length} day${unc.length>1?"s":""}`;setTimeout(()=>{if(b.isConnected){b.dataset.sure="";b.textContent=`✔ Confirm all ${unc.length} unchecked day${unc.length>1?"s":""} up to yesterday`}},4000);return}
+      b.disabled=true;
+      try{for(const x of unc)await DB.setDD(x.date,{status:"confirmed",batch:x.bs.join(", "),by:user?.email||"demo",at:new Date().toISOString(),markedOn:today()});
+        await audit("distcheck",`Confirmed ${unc.length} day(s) as distributed: ${unc.map(x=>dmy(x.date)).join(", ")}`);
+        await loadQ(true); await vDist(); $("#ddMsg").innerHTML=`<div class="msg ok">✔ ${unc.length} day(s) confirmed.</div>`;
+      }catch(e){$("#ddMsg").innerHTML=`<div class="msg err">Could not save: ${esc(e.message)}</div>`;b.disabled=false}};
+  }
   fillBatches();
 }
 
@@ -883,7 +992,7 @@ async function vStatus(){
     ${tbl("status",["Trade","Shift 1","Shift 2"],rows)}</div>`;
   document.querySelectorAll("[data-spof]").forEach(b=>b.onclick=async()=>{
     try{const dl=await DB.getDaily(d,d), es=await DB.getEntries(d,d), sm=summarize(es,dailyMapOf(dl),d,await dayItem(d));
-      printArea(sheetHtml(d,sm,es,b.dataset.spof))}catch(e){alert("Could not print: "+e.message)}});
+      printArea(sheetHtml(d,sm,es,b.dataset.spof,await distFor(d)))}catch(e){alert("Could not print: "+e.message)}});
 }
 
 /* ---- Dashboard & slip ---- */
@@ -891,7 +1000,9 @@ async function vDash(){
   let date=today();
   view().innerHTML=`<div class="card noprint"><div class="row"><div><label>Date</label><input type="date" id="dDate" value="${date}"></div>
     <div id="dItemW"><label>Item today</label><select id="dItem"></select></div></div>
-    <p style="margin:10px 0 0"><button class="sec" data-pof="1">🖨 Print office sheet – Shift 1</button> <button class="sec" data-pof="2">🖨 Print office sheet – Shift 2</button></p></div><div id="dHol"></div><div id="dChk"></div><div id="dBody"></div>`;
+    <p style="margin:10px 0 0"><button class="sec" data-pof="1">🖨 Print office sheet – Shift 1</button> <button class="sec" data-pof="2">🖨 Print office sheet – Shift 2</button></p></div><div id="dHol"></div><div id="dUnc"></div><div id="dChk"></div><div id="dBody"></div>`;
+  (async()=>{try{await loadQ();const n=(Q.days||[]).filter(x=>x.date<today()&&(x.st==="auto"||x.st==="marked")).length,nn=(Q.days||[]).filter(x=>x.st==="not"&&!x.skip&&(Q.r0?.owed||[]).some(o=>o.missed===x.date)).length;
+    $("#dUnc").innerHTML=n?`<div class="card noprint" style="border:2px solid var(--l)"><b>🚚 ${n} distribution day${n>1?"s":""} not yet confirmed by office.</b> <span class="muted">Check them against the signed office sheets.</span> <button class="sec sm" data-tab="dist">Open Distribution check</button></div>`:""}catch(e){}})();
   const drawChk=async()=>{
     try{
       const lo=new Date(today()+"T00:00:00");lo.setDate(lo.getDate()-30);
@@ -952,7 +1063,7 @@ async function vDash(){
       const cp=document.querySelector(`[data-cps="${sh}"]`), pr=document.querySelector(`[data-prs="${sh}"]`);
       if(cp)cp.onclick=()=>navigator.clipboard?.writeText(slipShiftText(date,sm,sh)).then(()=>(cp.textContent="Copied ✔"));
       if(pr)pr.onclick=()=>printArea(slipBox(date,sm,sh));
-      const po=document.querySelector(`[data-pof="${sh}"]`); if(po)po.onclick=()=>printArea(sheetHtml(date,sm,ents,sh));
+      const po=document.querySelector(`[data-pof="${sh}"]`); if(po)po.onclick=async()=>printArea(sheetHtml(date,sm,ents,sh,await distFor(date)));
     });
   };
   $("#dDate").onchange=load; load();
@@ -1028,9 +1139,8 @@ async function vReports(){
         const rows=al.map(x=>[dmy(x.day)+" "+new Date(x.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),x.by,x.type,x.detail,x.late?"late":""]);
         b.innerHTML=`<div class="card"><h2>Audit log – ${rt}</h2><p class="muted">Every entry, edit, distribution, setting and staff change, with the signed-in Gmail. Newest first. It cannot be edited or deleted from the app.</p>${tbl("audit",["When","Who (Gmail)","Type","What","Flag"],rows,{sl:true})}</div>`;
       }else{
-        const logs=(await DB.getLogs(a,z)).sort((x,y)=>(x.at||"").localeCompare(y.at||""));
-        const rows=logs.map(l=>[dmy(l.date),l.batch,trName(l.trade),...(ITEMON()?[l.item||""]:[]),l.by||"",new Date(l.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),distRem(l)||"–",l.outOfTurn?"yes":""]);
-        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2>${tbl("distlog",["Date","Batch","Trade",...(ITEMON()?["Item"]:[]),"Completed by","Time","Remarks","Out of turn"],rows,{sl:true})}</div>`;
+        const {head,rows}=await distRows(a,z);
+        b.innerHTML=`<div class="card"><h2>Distribution history – ${rt}</h2><p class="muted">Auto = counted automatically (working day with attendance); Marked = Completed distribution pressed; Confirmed / Not distributed = checked by office.</p>${tbl("distlog",head,rows,{sl:true})}</div>`;
       }
     }
   }
@@ -1066,7 +1176,7 @@ const GUIDE_USER=[
  ["🚚 Distribution duty",`<ol><li>നിങ്ങളുടെ batch-ന് ഇന്ന് distribution duty ആണെങ്കിൽ app-ൽ 🔔 notice-ഉം popup-ഉം വരും.</li>
    <li><b>Distribution</b> tab തുറക്കുക – ഇന്നത്തെ duty trade/batch തനിയെ തിരഞ്ഞെടുത്തിരിക്കും.</li>
    <li>നൽകുന്ന <b>Item</b> (Bread / Egg / Banana) മാറ്റമുണ്ടെങ്കിൽ തിരഞ്ഞെടുക്കുക.</li>
-   <li>വിതരണം കഴിഞ്ഞാൽ <b>✔ Completed distribution</b> → <b>Yes, complete</b>.</li>
+   <li>വിതരണം കഴിഞ്ഞാൽ <b>✔ Completed distribution</b> → <b>Yes, complete</b> (നിർബന്ധമില്ല – അമർത്തിയില്ലെങ്കിലും ആ ദിവസം തനിയെ distributed ആയി കണക്കാക്കും; പേര്, item, remarks രേഖപ്പെടുത്താൻ മാത്രം).</li>
    <li>ഏതെങ്കിലും trade-ന് entry ചെയ്തതിൽ നിന്ന് വ്യത്യാസമുണ്ടെങ്കിൽ മാത്രം (ഉദാ: കുറച്ചു പേർ ഇല്ലായിരുന്നു) താഴെ <b>📝 Remarks +</b> തുറന്ന് ആ trade-ന് നേരെ remark എഴുതുക. എല്ലാവർക്കും ബാധകമായ കാര്യം (ഉദാ: പാൽ വൈകി എത്തി) <b>Common remark</b>-ൽ എഴുതുക.</li></ol>`],
  ["👁 Status",`<p>ഇന്ന് ഏതൊക്കെ trade entry ചെയ്തു എന്ന് <b>Status</b> tab-ലും, Today's Entry-യിലെ <b>More options → Shift status</b>-ലും കാണാം.</p>`],
  ["🔔 Reminder",`<ol><li>Today's Entry-യുടെ താഴെ <b>More options</b>-ൽ <b>🔔 Reminder +</b> അമർത്തുക.</li>
@@ -1081,6 +1191,7 @@ const GUIDE_ADMIN=[
    <li><b>Save all</b> → സംഗ്രഹം നോക്കി <b>Confirm &amp; save</b>.</li></ol>`],
  ["📋 Dashboard & Supplier",`<ol><li>ഓരോ shift-ലും entry ചെയ്യാത്ത trade-കളുടെ list (<b>Not entered yet</b>) കാണാം.</li>
    <li><b>⚠ Distribution remarks to check</b>: distributor വ്യത്യാസം രേഖപ്പെടുത്തിയാൽ ഇവിടെ കാണിക്കും. എണ്ണം തനിയെ മാറില്ല – <b>Edit count</b> വഴി ശരിയാക്കി <b>Mark as checked</b> അമർത്തുക.</li>
+   <li><b>🚚 Distribution check</b>: attendance ഉള്ള എല്ലാ പ്രവൃത്തി ദിവസവും തനിയെ <b>Auto</b> ആയി distributed എന്ന് കണക്കാക്കും – rotation തനിയെ മുന്നോട്ട് പോകും. ഒപ്പിട്ട office sheet നോക്കി <b>Distribution</b> tab-ൽ ഓരോ ദിവസവും <b>✔ Confirm</b> ചെയ്യുക. വിതരണം നടന്നില്ലെങ്കിൽ <b>✖ Not distributed</b> → <b>Make-up</b> (ആ batch അടുത്ത ദിവസം ആദ്യം) അല്ലെങ്കിൽ <b>Skip</b> (സാധാരണ ഊഴം വരെ കാത്തിരിക്കും). Confirm ചെയ്യാത്ത ദിവസങ്ങളുടെ എണ്ണം Dashboard-ൽ കാണാം.</li>
    <li><b>Send to supplier</b>: ഓരോ shift-നും വെവ്വേറെ <b>📲 WhatsApp</b> – മലയാളത്തിൽ ആകെ കുട്ടികളുടെ എണ്ണം മാത്രം. <b>Print slip</b> – supplier-ന് വലിയ അക്ഷരത്തിൽ.</li>
    <li><b>Print office sheet</b> – പഴയ paper format-ലുള്ള sheet (ഒപ്പിനായി).</li>
    <li>Item rotation ഓൺ ആണെങ്കിൽ <b>Item today</b> മാറ്റാം.</li></ol>`],
@@ -1266,8 +1377,7 @@ async function vSettings(){
         head=["Type","Trade","Shift","From","To","Remark","Set by","Saved at"];
         rows=(await DB.getPeriods(f,t)).sort((a,b)=>a.from.localeCompare(b.from)).map(p=>[KIND[p.kind],trName(p.trade),p.shift,dmy(p.from),dmy(p.to),p.note||"",p.byEmail||p.by||"",p.at?new Date(p.at).toLocaleString():""]);
       }else if(k==="dist"){
-        head=["Date","Batch","Trade","Item","Completed by","Time","Remarks","Out of turn"];
-        rows=(await DB.getLogs(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(l=>[dmy(l.date),l.batch,trName(l.trade),l.item||"",l.by||"",l.at?new Date(l.at).toLocaleTimeString():"",distRem(l),l.outOfTurn?"yes":""]);
+        ({head,rows}=await distRows(f,t));
       }else{
         head=["When","Who (Gmail)","Type","What"];
         rows=(await DB.getAudit(f,t)).sort((a,b)=>(a.at||"").localeCompare(b.at||"")).map(x=>[x.at?new Date(x.at).toLocaleString():"",x.by,x.type,x.detail]);
@@ -1283,11 +1393,11 @@ async function vSettings(){
     const hex=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(pw)))).map(b=>b.toString(16).padStart(2,"0")).join("");
     if(hex!=="9a65a1826ec038731dd55b1a14dd02c7a442ac5e6cee68381b6f9fac081e3a78"){M(`<div class="msg err">Wrong password. Hint: PIN.</div>`);return}
     if(!DEMO&&!isAdminUser){M(`<div class="msg err">Only the office admins can do a factory reset.</div>`);return}
-    const cols=["entries","periods","daily","distlog"];
+    const cols=["entries","periods","daily","distlog","distday"];
     M(`<p class="muted">Counting…</p>`);
     let n;try{n=await Promise.all(cols.map(c=>DB.wipe(c,true)))}catch(e){M(`<div class="msg err">Could not read: ${esc(e.message)}</div>`);return}
     const bz=$("#zBatch").value, st=$("#zStart").value||today();
-    M(`<div class="msg err"><b>Delete everything?</b><br>${n[0]} attendance entries, ${n[1]} OJT/holiday periods, ${n[2]} day items and ${n[3]} distribution records will be deleted permanently.<br>
+    M(`<div class="msg err"><b>Delete everything?</b><br>${n[0]} attendance entries, ${n[1]} OJT/holiday periods, ${n[2]} day items, ${n[3]} distribution records and ${n[4]} distribution checks will be deleted permanently.<br>
       Rotation restarts with <b>${esc(bz)}</b> from <b>${dmy(st)}</b>.
       <p><button class="warn" id="zYes">Yes, delete everything</button> <button class="sec" id="zNo">Cancel</button></p></div>`);
     $("#zNo").onclick=()=>{M("");$("#zPw").value=""};
@@ -1295,7 +1405,7 @@ async function vSettings(){
       $("#zYes").disabled=true; M(`<p class="muted">Deleting… please keep this page open.</p>`);
       try{
         for(const c of cols)await DB.wipe(c,false);
-        const codes=ROT.map(r=>r.code), i=codes.indexOf(bz); await DB.saveQueue({order:[...codes.slice(i),...codes.slice(0,i)],start:st,lastDone:""});
+        const codes=ROT.map(r=>r.code), i=codes.indexOf(bz); await DB.saveQueue({v:2,order:[...codes.slice(i),...codes.slice(0,i)],start:st,owed:[]});
         await audit("reset",`FACTORY RESET: deleted ${n[0]} entries, ${n[1]} periods, ${n[2]} day items, ${n[3]} distribution records. Rotation restarts with ${bz} from ${dmy(st)}`);
         ["nut_dutyseen"].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
         Object.keys(localStorage).filter(k=>k.startsWith("nut_drem_")||k.startsWith("nut_tk_")||k.startsWith("nut_rem_")).forEach(k=>localStorage.removeItem(k));
