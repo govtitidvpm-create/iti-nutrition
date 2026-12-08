@@ -954,7 +954,8 @@ async function vDist(){
     $("#ddList").innerHTML=days.length?days.map(x=>{const [lb,cl]=DSL[x.st];
       return `<div style="border-top:1px solid var(--l);padding:8px 0" data-ddrow="${x.date}"><b>${dmy(x.date)}</b> <span class="muted">${WDAYS[new Date(x.date+"T00:00:00").getDay()]}</span> · <b>${esc(x.bs.join(", "))}</b> <span class="muted">${esc(x.bs.map(c=>trName(ROTMAP[c]?.trade)).join(", "))}</span>
         <div style="margin:4px 0"><span class="pill ${cl}">${lb}${x.st==="not"?(x.skip?" – skipped":" – make-up"):""}</span>${x.logs.length?` <span class="muted">by ${esc(x.logs.map(l=>l.by).join(", "))}</span>`:""}${x.outOfTurn?` <span class="muted">(out of turn)</span>`:""}</div>
-        <div>${x.st!=="confirmed"?`<button class="sm" data-ddc="${x.date}">✔ Confirm</button> `:""}${x.st!=="not"?`<button class="sec sm" data-ddn="${x.date}">✖ Not distributed</button> `:""}${x.rec?`<button class="sec sm" data-ddr="${x.date}">↺ Undo check</button>`:""}</div>
+        ${x.st==="auto"?"":`<div data-dde-w="${x.date}"><button class="sec sm" data-dde="${x.date}">✎ Edit</button></div>`}
+        <div data-ddb="${x.date}" ${x.st==="auto"?"":'style="display:none"'}>${x.st!=="confirmed"?`<button class="sm" data-ddc="${x.date}">✔ Confirm</button> `:""}${x.st!=="not"?`<button class="sec sm" data-ddn="${x.date}">✖ Not distributed</button> `:""}${x.rec?`<button class="sec sm" data-ddr="${x.date}">↺ Undo check</button> `:""}${x.st==="auto"?"":`<button class="sec sm" data-ddx="${x.date}">Close</button>`}</div>
         <div data-ddq="${x.date}"></div></div>`}).join(""):`<p class="muted">No working days yet.</p>`;
     const save=async(date,o,txt)=>{
       try{const x=days.find(y=>y.date===date);
@@ -962,6 +963,8 @@ async function vDist(){
         await audit("distcheck",`${dmy(date)} (${x?.bs.join(", ")||""}): ${txt}`,{distDate:date});
         await loadQ(true); await updateNotice(); renderTabs(); await vDist(); $("#ddMsg").innerHTML=`<div class="msg ok">✔ ${esc(dmy(date))}: ${esc(txt)}</div>`;
       }catch(e){$("#ddMsg").innerHTML=`<div class="msg err">Could not save: ${esc(e.message)}</div>`}};
+    document.querySelectorAll("[data-dde]").forEach(b=>b.onclick=()=>{const d=b.dataset.dde;document.querySelector(`[data-ddb="${d}"]`).style.display="";document.querySelector(`[data-dde-w="${d}"]`).style.display="none"});
+    document.querySelectorAll("[data-ddx]").forEach(b=>b.onclick=()=>{const d=b.dataset.ddx;document.querySelector(`[data-ddb="${d}"]`).style.display="none";document.querySelector(`[data-dde-w="${d}"]`).style.display="";document.querySelector(`[data-ddq="${d}"]`).innerHTML=""});
     document.querySelectorAll("[data-ddc]").forEach(b=>b.onclick=()=>save(b.dataset.ddc,{status:"confirmed"},"confirmed as distributed"));
     document.querySelectorAll("[data-ddr]").forEach(b=>b.onclick=()=>save(b.dataset.ddr,null,"check removed (back to automatic)"));
     document.querySelectorAll("[data-ddn]").forEach(b=>b.onclick=()=>{const date=b.dataset.ddn,x=days.find(y=>y.date===date),bt=x.bs.join(", "),from=[today(),addDay(date,1)].sort()[1];
